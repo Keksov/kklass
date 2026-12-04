@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PerfRoundK (call-path speedup round K, docs/dev/PERF_PLAN.md) — behaviour the
+# PerfRoundK (call-path speedup round K, docs/dev/archive/PERF_PLAN.md) — behaviour the
 # round's phases pin while they shorten the method call path.
 #
 # K4: `inherited` (kk._parent) and the visibility check (kk._warn_visibility)

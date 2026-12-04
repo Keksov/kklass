@@ -115,7 +115,7 @@ bad="$(clobbered)"
 
 
 # ---------------------------------------------------------------------------
-# kkore's chained load images (docs/dev/IMAGE_PLAN.md, I2b fix round F3): the
+# kkore's chained load images (docs/dev/archive/IMAGE_PLAN.md, I2b fix round F3): the
 # builders' channels are their locals, and every change of class structure
 # bumps the generation _KKLASS_GEN (a load that builds a class makes it a base
 # slot of its image)

@@ -486,7 +486,7 @@ kk._class_verdict() {
 # (kk._class_register: defineClass, the declarative DSL, a compiled cache) and
 # a method defined into a built class (_defineMethodType), a class forgotten
 # (kk._unit_forget_class). kkore's chained load images
-# (kklass/docs/dev/IMAGE_PLAN.md §7.7, I2b fix rounds F3, G5) read it: a load
+# (kklass/docs/dev/archive/IMAGE_PLAN.md §7.7, I2b fix rounds F3, G5) read it: a load
 # that builds or changes a class makes it a base slot of its image, so a start
 # in a script that changed a class after the prior set is a plain kk.uses
 # (R13). A value that is not a count (an environment preset) starts again at
@@ -1111,7 +1111,7 @@ kk._fn_text_open() {
 }
 # kklass.sh is (re)loaded: close this shell's descriptors when they are its
 # own; never trust a __kk_ft value that came from the environment (R14). The
-# pid / fd state is never load image state (kklass/docs/dev/IMAGE_PLAN.md §4):
+# pid / fd state is never load image state (kklass/docs/dev/archive/IMAGE_PLAN.md §4):
 # it lives in kklass's settings hook (kkore kk.settings), which an image start
 # runs again. Also there: the KKLASS_EXPORT_FUNCTIONS warning (see the end of
 # this file). (Named kklass._*, not kk._*: a hook is a function of the unit.)
@@ -2354,7 +2354,7 @@ kk._build_class_runtime() {
     shift 2
     # (the producers' channels, kk._processMethodBody / kk._method_wrapper_text:
     # locals of the build, never globals — a leak was a base slot of every
-    # chained load image, kklass/docs/dev/IMAGE_PLAN.md F3)
+    # chained load image, kklass/docs/dev/archive/IMAGE_PLAN.md F3)
     local METHOD_BODY="" METHOD_WRAPPER=""
 
     # SECURITY: class_name, parent_class and every member name below are

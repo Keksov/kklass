@@ -175,7 +175,7 @@ at the change for readers who want the diff.
 
 ### Units and `uses` (2026-10-05 .. 2026-10-15, uses U2-U5)
 
-* The design is [docs/dev/USES_PLAN.md](docs/dev/USES_PLAN.md): a Pascal-like
+* The design is [docs/dev/archive/USES_PLAN.md](docs/dev/archive/USES_PLAN.md): a Pascal-like
   `uses` directive for kbool, with its decisions and reasons.
 * Declaration sites are recorded, a second declaration of a name reports
   `Duplicate identifier` and a re-sourced file is a clean replacement, not a

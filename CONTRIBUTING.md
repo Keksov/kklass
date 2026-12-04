@@ -13,7 +13,7 @@ the pull request here, against `main`.
   kklass, so a kklass change is checked with every suite: from the kbool root,
   `bash ktests/tools/gate.sh all`.
 * The documentation is [the kklass book](docs/kklass_book.md); its runnable
-  examples are run by `tests/142_DocExamples.sh`. Plans and ledgers: `docs/dev/`.
+  examples are run by `tests/142_DocExamples.sh`. Plans and ledgers: `docs/dev/`, closed ones under `docs/dev/archive/`.
 * Object creation, dispatch, property access, `.delete`, computed properties
   and class building fork nothing ([System Requirements](docs/kklass_book.md#system-requirements)) — keep it so.
 * `tests/148_Bash51Hazards.sh` checks the bash 5.1 floor over the non-test code.
