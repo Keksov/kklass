@@ -114,10 +114,15 @@ addSerializable() {
 #   fromString: if [[ ${1-} != "C"':'* ]]; then
 #                   kk.debug "Error: ..."; kk._return ''; return 1
 #               fi
-#               IFS=':' read -r a b <<< ${1#C':'}
+#               if (( ${#1} < 16384 )); then IFS=':' read -r a b <<< ${1#C':'}
+#               else IFS=':' read -r a b < <(printf '%s\n' "${1#C':'}"); fi
 #               kk._return "$this"
 # (the here-string word undergoes neither word splitting nor globbing, and the
-# single-quoted part of the #-pattern is literal). fromString refuses (rc 1,
+# single-quoted part of the #-pattern is literal, inside the double quotes
+# too). A record of 16384 characters or more (4 bytes each at most: 64 KiB)
+# is read from printf, one fork: a here-string whose payload with its newline
+# is 65537..65664 bytes hangs bash on Git-bash, MSYS2 and Cygwin (measured
+# 2026-12-08); printf adds the same newline. fromString refuses (rc 1,
 # RESULT='', instance untouched) an input that does not start with C + SEP —
 # C being the class the serializer was added to, which is also what toString
 # writes, so a subclass inheriting the serializer reads its own output (review
@@ -142,7 +147,8 @@ _addSerializable_string() {
     kk._return ''
     return 1
 fi
-IFS='${separator}' read -r${prop_read} <<< \${1#${class_name}'${separator}'}
+if (( \${#1} < 16384 )); then IFS='${separator}' read -r${prop_read} <<< \${1#${class_name}'${separator}'}
+else IFS='${separator}' read -r${prop_read} < <(printf '%s\\n' \"\${1#${class_name}'${separator}'}\"); fi
 kk._return \"\$this\""
 
     # Register through the one dynamic-method path (F10): owner, cache and the
