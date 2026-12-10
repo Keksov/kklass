@@ -17,6 +17,13 @@ the pull request here, against `main`.
 * Object creation, dispatch, property access, `.delete`, computed properties
   and class building fork nothing ([System Requirements](docs/kklass_book.md#system-requirements)) — keep it so.
 * `tests/148_Bash51Hazards.sh` checks the bash 5.1 floor over the non-test code.
+* Lazy classes (kklass.sh "Lazy classes"; an image start registers them): a
+  class may have only its stubs and `${CLASS}_parent_class` until its first
+  use. New code that reads or writes a class's tables WITHOUT an instance of
+  it (a builder, a lookup by class name) must load it first —
+  `[[ -z ${_KKLASS_LAZY[*]+x} ]] || kk._lazy_pre CLASS` — and gets a case in
+  `tests/157_LazyClasses.sh`. The call path needs nothing: an instance exists
+  only after its class and every ancestor are loaded.
 * Reading text: in a UTF-8 locale bash 5.1 / 5.2's `read` takes a lone UTF-8
   lead byte (a Latin-1 `é`) and the delimiter after it as one character — the
   line runs on into the next, and a here-string's last field keeps its LF

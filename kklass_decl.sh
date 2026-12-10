@@ -1161,6 +1161,11 @@ declareClass() {
     kk.decl._validate_ident "$class_name" "class name" || return 1
     kk.decl._validate_ident "$parent_class" "parent class name" || return 1
 
+    # A lazy class of this name (kklass.sh "Lazy classes", LAZY_PLAN H4) is
+    # loaded before anything below judges it or reads / writes its tables (the
+    # same-site warning, the redefinition snapshot, the sink's restore)
+    [[ -z ${_KKLASS_LAZY[*]+x} ]] || kk._lazy_pre "$class_name" || :
+
     # Declaration sites (uses U2a, kklass.sh "Class declaration sites"),
     # judged HERE, before any of the declarative tables below are reset (F2:
     # otherwise a refused build still wiped the original's abstract flag and
@@ -1199,6 +1204,18 @@ declareClass() {
             return 0
             ;;
     esac
+    # A lazy parent chain is loaded (LAZY_PLAN H4): every builder copies the
+    # ancestors' tables (kk._build_class_runtime), the declarative and Pascal
+    # helpers read them (kk.decl._rewrite_inherited, the abstract / virtual
+    # checks, build's inherited constructor and destructor). One that cannot be
+    # loaded (printed) refuses the class like a Duplicate identifier: poisoned,
+    # the rest of its block swallowed, the unit marked incomplete.
+    if [[ -n $parent_class && -n ${_KKLASS_LAZY[*]+x} ]] && ! kk._lazy_pre "$parent_class"; then
+        printf -v "${class_name}_decl_refused" '%s' "(parent not loaded)"
+        kk.decl._sink_enter "$class_name" d "$__kk_site_open"
+        if [[ ${__KK_LOADED[@]@a} == A ]]; then kk._unit_taint 1; fi
+        return 1
+    fi
     _KKLASS_DECL_SITE[$class_name]=$__kk_site
 
     # P11/M2 (DR8): a REdefinition of a class the declarative layer already

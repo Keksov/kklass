@@ -9,6 +9,44 @@ at the change for readers who want the diff.
 
 ## Unreleased
 
+### Lazy classes: the loader (2026-12-10, LAZY_PLAN option D, stage L0)
+
+Groundwork for the image start (L1, kkore): a class can be registered
+**lazy** — its eval text held in a string variable, only its stubs and its
+parent scalar `${CLASS}_parent_class` defined — and is built from that text at
+its first use. Internal, nothing changes for a script until an image start
+registers such classes:
+
+* `kk._lazy_reg CLASS PARENT TEXT_VAR [STUB...]` registers; `kk._lazy_need
+  CLASS` loads (ancestors first, an eager parent must be built; an end mark
+  `__kk_lz_end=CLASS` checked in the text and as executed, under `local -;
+  set +euaxv`, nocasematch off and the registration's extglob /
+  expand_aliases; idempotent, a load in a subshell runs again in the parent).
+  The text writes its variables with `declare -g` (a caller's `local` of a
+  table's name is skipped). A stub `CLASS.NAME` loads and calls the real
+  function again with every argument, passing its rc through; a stub that
+  outlives the load fails instead of recursing. A damaged text fails every use
+  with `kklass: class CLASS cannot be loaded: WHY` (rc 1) and leaves no method
+  table (the class is "not a class" to every hook and subclass); the
+  variables and functions a failed eval defined before it stopped stay until
+  `kk.class --forget` and a rebuild. State: the new registries `_KKLASS_LAZY`
+  (classes not loaded yet) and `_KKLASS_LAZY_DONE` (loaded ones).
+* Hooks, on the build and lookup paths only: `declareClass` and
+  `kk._build_class_runtime` load a lazy class of the declared name and its
+  parent chain (a subclass of a lazy parent inherits normally; a parent that
+  cannot be loaded refuses the subclass); `kk.isAbstract`, `defineMethod` and
+  friends, and `addSerializable` load a lazy class when its tables are missing
+  (`kk.derivesFrom` needs no load); `kk.class --forget` loads it first;
+  `kk.unit --forget` and a compiled cache's dump drop it; a compiled cache's
+  class loads its lazy parent chain (or is not built). One difference from
+  an eager class: after `kk.unit --forget` a lazy class not loaded yet is
+  gone until its rebuild (`CLASS.new` rc 127, a lazy subclass cannot load),
+  where an eager one keeps working. The call path (dispatch, `.new`,
+  properties) is unchanged.
+* `tests/157_LazyClasses.sh` (28 checks): every scenario eager vs lazy with the
+  same output, and the state after a load byte for byte equal to the eager
+  build's.
+
 ### Latin-1 bytes in user text on bash 5.1 / 5.2 (2026-12-10, core read audit R2-K)
 
 bash 5.1 / 5.2 in a UTF-8 locale read a lone UTF-8 lead byte (a Latin-1 `é`,

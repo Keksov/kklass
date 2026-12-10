@@ -79,11 +79,14 @@ addSerializable() {
     local separator="${2:-:}"
     local format="${3:-string}"
     
-    # Validate class exists
+    # Validate class exists (a lazy class is loaded first: kklass.sh "Lazy classes")
     local props_var="${class_name}_class_properties"
     if ! declare -p "$props_var" &>/dev/null; then
-        echo "Error: Class '$class_name' not found" >&2
-        return 1
+        [[ -z ${_KKLASS_LAZY[*]+x} ]] || kk._lazy_pre "$class_name" || :
+        if ! declare -p "$props_var" &>/dev/null; then
+            echo "Error: Class '$class_name' not found" >&2
+            return 1
+        fi
     fi
     _addSerializable_checkSep "$separator" addSerializable || return 1
     

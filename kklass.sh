@@ -76,6 +76,9 @@ kk._ns_declare __kkc kklass "$KKLASS_DIR/kklass.sh" || :
 #   _KKLASS_SINK_AT[X]       "BOT|FILE": the `source` frame that opened X's sink
 #   _KKLASS_TAKEN[N]         verb | class | ns: names no class / instance may take
 #   _KKLASS_NS_OWNER[X]      "UNIT<US>FILE" that declared the namespace X
+#   _KKLASS_LAZY[X]          X is a lazy class not loaded yet: its state (see
+#                            "Lazy classes")
+#   _KKLASS_LAZY_DONE[X]     1: the lazy class X is loaded
 #   _KKLASS_SINK_NS[X]       `declare -f` text of the namespace X's functions a
 #                            swallowed verb named (sink mode n), restored at its close
 #   _KKLASS_GEN              (a scalar, not a table: never reset) the class-
@@ -96,8 +99,10 @@ kk._ns_declare __kkc kklass "$KKLASS_DIR/kklass.sh" || :
 # one class (a header-less file).
 kk._class_tables() {
     unset _KKLASS_CLASS_SITE _KKLASS_CLASS_SOURCE _KKLASS_DECL_SITE _KKLASS_SINK_AT _KKLASS_CLASS_CKK \
-          __KKLASS_TABLES __kk_decl_snap_taken _KKLASS_TAKEN _KKLASS_NS_OWNER _KKLASS_SINK_NS
+          __KKLASS_TABLES __kk_decl_snap_taken _KKLASS_TAKEN _KKLASS_NS_OWNER _KKLASS_SINK_NS _KKLASS_LAZY \
+          _KKLASS_LAZY_DONE
     declare -gA _KKLASS_CLASS_SITE=() _KKLASS_CLASS_SOURCE=() _KKLASS_DECL_SITE=() _KKLASS_SINK_AT=()
+    declare -gA _KKLASS_LAZY=() _KKLASS_LAZY_DONE=()   # lazy classes ("Lazy classes" below)
     declare -gA _KKLASS_CLASS_CKK=()      # class -> 1: built from a compiled cache (uses U3 R1)
     declare -gA __kk_decl_snap_taken=()   # kklass_decl.sh: redefinition snapshots, keyed by class
     # the taken names (uses U2b, "Taken names" below): verbs, classes, declared
@@ -544,6 +549,7 @@ kk._unit_forget_class() {
     [[ -n ${1-} ]] && kk._is_ident "$1" || return 2
     [[ ${__KKLASS_TABLES[@]@a} == A ]] || return 0
     kk.decl._sink_close "$1"
+    [[ -z ${_KKLASS_LAZY[$1]+x}${_KKLASS_LAZY_DONE[$1]+x} ]] || kk._lazy_drop "$1"   # a lazy class: its text and stubs go (H8)
     unset '_KKLASS_CLASS_SITE[$1]' '_KKLASS_CLASS_SOURCE[$1]' '_KKLASS_DECL_SITE[$1]' '_KKLASS_CLASS_CKK[$1]'
     kk._class_gen                       # (the class tables changed: image G5)
     return 0
@@ -576,6 +582,10 @@ kk.class() {
     if (( ${#__kk_insts[@]} )); then
         kk.warn "kklass: WARNING: kk.class --forget $2: ${#__kk_insts[@]} live instance(s) of $2 (${__kk_insts[*]}) keep working, but their names are no longer protected from a class declaration until they are deleted"
     fi
+    # a lazy class not loaded yet is loaded first: the class keeps working
+    # until its rebuild, as an eager one does (kk._unit_forget_class drops it;
+    # a class whose load failed is dropped as it is)
+    case ${_KKLASS_LAZY[$2]-} in p*) kk._lazy_pre "$2" || : ;; esac
     kk._unit_forget_class "$2"
 }
 
@@ -598,6 +608,298 @@ kk._class_instances() {
         [[ ${__kk_ci_d@a} == *A* ]] && __kk_insts+=("$__kk_x")
         unset -n __kk_ci_d
     done
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# Lazy classes (kklass/docs/dev/LAZY_PLAN.md, option D; stage L0 = this
+# loader, for the image start of L1). A lazy class is registered with its eval
+# TEXT held in a string variable instead of being built: until its first use
+# only its stubs and its parent scalar ${CLASS}_parent_class exist. The kklass
+# registries (_KKLASS_CLASS_SITE / _SOURCE / _TAKEN, the generation, kkore's
+# unit lists) are the registering caller's business and stay eager (H7). The
+# first use loads it: its ancestors first, then one `eval` of the text, after
+# which the class is what the eager build left (its functions and tables).
+# Internal: no user verb; L1's image start registers the classes of an image
+# that its units do not declare eager.
+#
+# kk._lazy_reg CLASS PARENT TEXT_VAR [STUB...] — register. TEXT_VAR names the
+#   global string variable that holds the text; PARENT is the parent class
+#   ('' for none), set now as ${CLASS}_parent_class (kk.derivesFrom and the
+#   defineMethod warning walk it without a load: H5, H6). Each STUB is a NAME
+#   of a function CLASS.NAME that triggers the load (default: new constructor
+#   __decl_new_impl; give every CLASS.* function of the class when it has
+#   static members, so a static call loads it too). A stub is
+#       CLASS.NAME() { kk._lazy_load CLASS || return; CLASS.NAME "$@"; }
+#   its first call loads the class (which replaces the stub) and calls the
+#   real function again with every argument; its rc passes through. The
+#   extglob / expand_aliases state (what the text parses under: the image key
+#   holds it) is recorded with the class. rc 0; rc 1 CLASS is built (it has
+#   ${CLASS}_class_methods) or lazy already; rc 2 a malformed call (kk.debug).
+#
+# The TEXT: bash text that defines the class's variables and its functions
+#   (CLASS.*, __kkm.CLASS.*, __kkc.CLASS, in the `declare -f` form), evaluated
+#   inside kk._lazy_need (so no `local` and no `return` in it), whose LAST line
+#   is the end mark `__kk_lz_end=CLASS` (a newline after it or not). The parent
+#   scalar and the kklass registries are not in it. It runs inside functions,
+#   where a caller may hold a `local` of a table's name, so every variable is
+#   written with `declare -g` (which skips the caller's locals):
+#     a scalar     declare -g<ATTRS> NAME=VALUE
+#     an array     declare -g<ATTRS> NAME=([KEY]=VALUE ...)   (one statement)
+#     an unset one declare -g<ATTRS> NAME
+#   (KEY / VALUE `printf %q` quoted). Only an array with a CR in a key or a
+#   value is written `declare -g<ATTRS> NAME=()` then one `NAME[KEY]=VALUE`
+#   line per element: Git-bash's bash 5.3 drops the CR from a compound
+#   assignment. Such element lines would land in a caller's local of that
+#   name (the one exception). L1's image writer emits this format;
+#   tests/157_LazyClasses.sh makes it from a built class (lz_make).
+#
+# kk._lazy_need CLASS — load CLASS now if it is lazy and not loaded yet. Runs
+#   under `local -; set +euaxv`, nocasematch off and the recorded parse options
+#   (all put back on return), so a caller's set -e / set -u / set -a /
+#   set -x / set -v / nocasematch / extglob does not matter (H17: set -a would
+#   export every table it defines; -x / -v would trace the whole text). The
+#   parent chain first (H1, H2: an instance or a method owner is always
+#   loaded with every ancestor; an eager parent must be built); the end mark
+#   checked in the text (a cut text is not evaluated at all); the stubs
+#   removed; the eval; the end mark checked as EXECUTED (an eval that stopped
+#   on the way, at a syntax error, never reaches it); the text variable and
+#   the entry unset, the class marked loaded (_KKLASS_LAZY_DONE). (A command
+#   of the text that fails WITHOUT stopping the eval — `declare -g` or an
+#   element line on a readonly variable of the class's name — is not seen
+#   here: L1's start-time clash check of the image's names, decision 3a,
+#   refuses such a shell before anything is registered.) A load inside a
+#   subshell is lost with it and runs again in the parent, whose text is
+#   still there (H15). rc 0 loaded (now or before); rc 1 the load
+#   failed (kk.debug says why): when the class's own text failed it is marked
+#   failed (f) — its stubs are back, its ${CLASS}_class_methods is unset (it
+#   is "not a class" to kk.isAbstract, defineMethod, addSerializable, a
+#   subclass) and every later use fails the same way; when only an ancestor
+#   failed (or an eager parent is no class: forgotten) it stays registered.
+#   A failed eval can leave residue (the variables and functions it defined
+#   before it stopped); `kk.class --forget CLASS` and a rebuild clear it. rc 2
+#   CLASS is not a lazy class (never registered, forgotten, or a shell that
+#   does not own the tables).
+# kk._lazy_load CLASS — the stubs' call: kk._lazy_need; on a failure one line
+#   on stderr ("kklass: class CLASS cannot be loaded: WHY") and rc 1. A stub
+#   called when CLASS is loaded already (its text defined the stub again)
+#   fails the same way instead of recursing.
+# kk._lazy_pre CLASS... — the hooks' call: kk._lazy_load each named class that
+#   is lazy and not loaded yet; rc 1 when one failed. The hooks guard it with
+#   `[[ -z ${_KKLASS_LAZY[*]+x} ]] ||`: a shell without lazy classes not
+#   loaded pays one test.
+# kk._lazy_drop CLASS — kk._unit_forget_class (H8) and kk._ckk_class: forget
+#   CLASS's lazy state; a class not loaded loses its text and its stubs (its
+#   rebuild defines them anew, and no old text is evaluated over it later).
+#   Unlike an eager class, a lazy one not loaded yet is then gone until the
+#   rebuild: after `kk.unit --forget` of its unit, CLASS.new answers 127 and
+#   a lazy subclass fails to load ("its parent ... is not a class"), where an
+#   eager class keeps working (LAZY_PLAN §7, Q7: kept so).
+#
+# _KKLASS_LAZY[CLASS] (identifiers; <US> = $'\x1f'), only while not loaded:
+#   p<US>PARENT<US>OPTS<US>TEXT_VAR<US>STUBS   registered, not loaded
+#   l<US>…                                     being loaded (a parent loop fails)
+#   f<US>…                                     the load failed
+# OPTS: e = extglob, a = expand_aliases on at registration. STUBS: the stub
+# NAMEs, space-separated. A loaded class has no entry there (the hooks' guard
+# goes quiet once every lazy class is loaded) but _KKLASS_LAZY_DONE[CLASS]=1.
+#
+# The hooks: every place that reads or writes a class's tables without an
+# instance of it (LAZY_PLAN §2). declareClass and kk._build_class_runtime load
+# the class itself (a re-declaration: the same-site warning, the snapshot of a
+# redefinition, the sink's restore) and its parent chain (H4: every builder,
+# the Pascal `build` and the declarative helpers copy or read the ancestors'
+# tables after declareClass); kk.isAbstract (H5), _defineMethodType (H6) and
+# addSerializable load the class when its tables are missing; kk.class
+# --forget loads it before it forgets (the class keeps working until its
+# rebuild); kk._unit_forget_class and kk._ckk_class (a cache's dump replaces
+# the class) drop it; kk._ckk_built loads the lazy parent chain of a class a
+# cache dumped (its dump reads the parent's body functions). The call path (kk._exec, kk._invoke, kk._call,
+# kk._parent, kk._find_method, the CLASS.new template, the property
+# accessors) has no hook: an instance exists only after its class and every
+# ancestor are loaded. Fork-free.
+kk._lazy_reg() {   # CLASS PARENT TEXT_VAR [STUB...]
+    [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off kk._lazy_reg "$@"; return; }   # exact names (K3)
+    local __kk_lz_c=${1-} __kk_lz_p=${2-} __kk_lz_v=${3-} __kk_lz_o="" __kk_lz_s="" __kk_lz_f
+    if ! kk._is_ident "$__kk_lz_c" || ! kk._is_ident "$__kk_lz_v" \
+       || { [ -n "$__kk_lz_p" ] && ! kk._is_ident "$__kk_lz_p"; }; then
+        kk.debug "kk._lazy_reg: usage: kk._lazy_reg CLASS PARENT TEXT_VAR [STUB...] (identifiers; PARENT may be empty)"
+        return 2
+    fi
+    if [[ -z ${!__kk_lz_v+x} ]]; then
+        kk.debug "kk._lazy_reg $__kk_lz_c: no text variable '$__kk_lz_v'"
+        return 2
+    fi
+    shift 3
+    (( $# )) || set -- new constructor __decl_new_impl
+    for __kk_lz_f in "$@"; do
+        if ! kk._is_ident "$__kk_lz_f"; then
+            kk.debug "kk._lazy_reg $__kk_lz_c: not a stub name: '$__kk_lz_f'"
+            return 2
+        fi
+        __kk_lz_s+=" $__kk_lz_f"
+    done
+    [[ ${__KKLASS_TABLES[@]@a} == A ]] || kk._class_tables
+    if declare -p "${__kk_lz_c}_class_methods" &>/dev/null; then
+        kk.debug "kk._lazy_reg $__kk_lz_c: the class is built"
+        return 1
+    fi
+    case ${_KKLASS_LAZY[$__kk_lz_c]-} in
+        [plf]*) kk.debug "kk._lazy_reg $__kk_lz_c: the class is lazy already"; return 1 ;;
+    esac
+    if [[ :$BASHOPTS: == *:extglob:* ]]; then __kk_lz_o+=e; fi
+    if [[ :$BASHOPTS: == *:expand_aliases:* ]]; then __kk_lz_o+=a; fi
+    unset '_KKLASS_LAZY_DONE[$__kk_lz_c]'
+    declare -g "${__kk_lz_c}_parent_class=$__kk_lz_p"
+    kk._lazy_stubs "$__kk_lz_c" "${__kk_lz_s# }"
+    _KKLASS_LAZY[$__kk_lz_c]=p$'\x1f'$__kk_lz_p$'\x1f'$__kk_lz_o$'\x1f'$__kk_lz_v$'\x1f'${__kk_lz_s# }
+    return 0
+}
+
+# kk._lazy_stubs CLASS "NAME..." — define the stubs (one eval).
+kk._lazy_stubs() {
+    local __kk_lz_w=$2 __kk_lz_f __kk_lz_t=""
+    while [ -n "$__kk_lz_w" ]; do
+        __kk_lz_f=${__kk_lz_w%% *}
+        __kk_lz_w=${__kk_lz_w#"$__kk_lz_f"}
+        __kk_lz_w=${__kk_lz_w# }
+        __kk_lz_t+="$1.$__kk_lz_f() { kk._lazy_load $1 || return; $1.$__kk_lz_f \"\$@\"; }"$'\n'
+    done
+    eval "$__kk_lz_t"
+}
+
+# kk._lazy_unstub CLASS "NAME..." — remove them.
+kk._lazy_unstub() {
+    local __kk_lz_w=$2 __kk_lz_f
+    while [ -n "$__kk_lz_w" ]; do
+        __kk_lz_f=${__kk_lz_w%% *}
+        __kk_lz_w=${__kk_lz_w#"$__kk_lz_f"}
+        __kk_lz_w=${__kk_lz_w# }
+        unset -f "$1.$__kk_lz_f"
+    done
+}
+
+kk._lazy_need() {   # CLASS
+    local - __kk_lz_c=${1-} __kk_lz_e __kk_lz_p __kk_lz_o __kk_lz_v __kk_lz_s __kk_lz_end="" __kk_lz_r=0 \
+          __kk_lz_why="" __kk_lz_ncm=0 __kk_lz_eg="" __kk_lz_ea=""
+    set +euaxv
+    [[ ${__KKLASS_TABLES[@]@a} == A ]] && kk._is_ident "$__kk_lz_c" || return 2
+    __kk_lz_e=${_KKLASS_LAZY[$__kk_lz_c]-}
+    case $__kk_lz_e in
+        '') [[ -n ${_KKLASS_LAZY_DONE[$__kk_lz_c]+x} ]] && return 0
+            return 2 ;;
+        l*) __kk_lz_why="its parent chain leads back to it" ;;
+        f*) __kk_lz_why="an earlier load of it failed" ;;
+    esac
+    if [ -n "$__kk_lz_why" ]; then
+        # kk._lazy_load's message (its local; a direct call has none)
+        [[ -z ${__kk_lz_msg+x} ]] || __kk_lz_msg=$__kk_lz_why
+        kk.debug "kklass: lazy class $__kk_lz_c not loaded: $__kk_lz_why"
+        return 1
+    fi
+    __kk_lz_e=${__kk_lz_e#?$'\x1f'}
+    __kk_lz_p=${__kk_lz_e%%$'\x1f'*}
+    __kk_lz_e=${__kk_lz_e#*$'\x1f'}
+    __kk_lz_o=${__kk_lz_e%%$'\x1f'*}
+    __kk_lz_e=${__kk_lz_e#*$'\x1f'}
+    __kk_lz_v=${__kk_lz_e%%$'\x1f'*}
+    __kk_lz_s=${__kk_lz_e#*$'\x1f'}
+    # the shell options: nocasematch off, the parse options of the registration
+    if [[ :$BASHOPTS: == *:nocasematch:* ]]; then shopt -u nocasematch; __kk_lz_ncm=1; fi
+    if [[ :$BASHOPTS: == *:extglob:* ]]; then
+        if [[ $__kk_lz_o != *e* ]]; then shopt -u extglob; __kk_lz_eg=-s; fi
+    elif [[ $__kk_lz_o == *e* ]]; then shopt -s extglob; __kk_lz_eg=-u; fi
+    if [[ :$BASHOPTS: == *:expand_aliases:* ]]; then
+        if [[ $__kk_lz_o != *a* ]]; then shopt -u expand_aliases; __kk_lz_ea=-s; fi
+    elif [[ $__kk_lz_o == *a* ]]; then shopt -s expand_aliases; __kk_lz_ea=-u; fi
+    __kk_lz_e=${_KKLASS_LAZY[$__kk_lz_c]}
+    _KKLASS_LAZY[$__kk_lz_c]=l${__kk_lz_e:1}
+    # the ancestors first (an eager parent answers 2: then it must be built)
+    if [ -n "$__kk_lz_p" ]; then
+        kk._lazy_need "$__kk_lz_p"
+        case $? in
+            1) __kk_lz_why="its parent $__kk_lz_p could not be loaded"; __kk_lz_r=1 ;;
+            2) if ! declare -p "${__kk_lz_p}_class_methods" &>/dev/null; then
+                   __kk_lz_why="its parent $__kk_lz_p is not a class (forgotten?)"; __kk_lz_r=1
+               fi ;;
+        esac
+    fi
+    if (( __kk_lz_r )); then
+        _KKLASS_LAZY[$__kk_lz_c]=$__kk_lz_e               # not touched: still registered
+    elif [[ -z ${!__kk_lz_v+x} ]]; then
+        __kk_lz_why="its text variable $__kk_lz_v is gone"
+        __kk_lz_r=1
+    elif [[ ${!__kk_lz_v} != *$'\n'"__kk_lz_end=$__kk_lz_c" && ${!__kk_lz_v} != *$'\n'"__kk_lz_end=$__kk_lz_c"$'\n' ]]; then
+        __kk_lz_why="its text has no end mark (cut or damaged), not evaluated"
+        __kk_lz_r=1
+    else
+        kk._lazy_unstub "$__kk_lz_c" "$__kk_lz_s"
+        eval "${!__kk_lz_v}"
+        __kk_lz_r=$?
+        if (( __kk_lz_r )) || [ "$__kk_lz_end" != "$__kk_lz_c" ]; then
+            __kk_lz_why="the eval of its text failed (rc $__kk_lz_r) or stopped before the end mark"
+            __kk_lz_r=1
+            unset -v "${__kk_lz_c}_class_methods"
+            kk._lazy_stubs "$__kk_lz_c" "$__kk_lz_s"
+        else
+            unset -v "$__kk_lz_v"
+            unset '_KKLASS_LAZY[$__kk_lz_c]'
+            _KKLASS_LAZY_DONE[$__kk_lz_c]=1
+        fi
+    fi
+    if (( __kk_lz_r )); then
+        # failed for good, unless only its parent failed (then still registered)
+        case ${_KKLASS_LAZY[$__kk_lz_c]-} in l*) _KKLASS_LAZY[$__kk_lz_c]=f${__kk_lz_e:1} ;; esac
+        [[ -z ${__kk_lz_msg+x} ]] || __kk_lz_msg=$__kk_lz_why
+        kk.debug "kklass: lazy class $__kk_lz_c not loaded: $__kk_lz_why"
+    fi
+    if (( __kk_lz_ncm )); then shopt -s nocasematch; fi
+    if [ -n "$__kk_lz_eg" ]; then shopt "$__kk_lz_eg" extglob; fi
+    if [ -n "$__kk_lz_ea" ]; then shopt "$__kk_lz_ea" expand_aliases; fi
+    return $__kk_lz_r
+}
+
+kk._lazy_load() {   # CLASS
+    local __kk_lz_rc __kk_lz_msg=""
+    if [[ ${__KKLASS_TABLES[@]@a} == A ]] && kk._is_ident "${1-}" && [[ -n ${_KKLASS_LAZY_DONE[$1]+x} ]]; then
+        # a stub that outlived the load (its text defined the stub again: a
+        # dump of a class not loaded): calling the "real" one would recurse
+        echo "kklass: class $1 cannot be loaded: it is loaded already, yet one of its stubs was called (its text defines that stub again)" >&2
+        return 1
+    fi
+    kk._lazy_need "${1-}"
+    __kk_lz_rc=$?
+    (( __kk_lz_rc )) || return 0
+    if (( __kk_lz_rc == 2 )); then
+        echo "kklass: class ${1-} cannot be loaded: it has no lazy text (forgotten?)" >&2
+    else
+        echo "kklass: class ${1-} cannot be loaded: ${__kk_lz_msg:-its lazy text is damaged}" >&2
+    fi
+    return 1
+}
+
+kk._lazy_pre() {   # CLASS...
+    [[ ${__KKLASS_TABLES[@]@a} == A ]] || return 0
+    local __kk_lz_c __kk_lz_rc=0
+    for __kk_lz_c in "$@"; do
+        [[ -n $__kk_lz_c && -n ${_KKLASS_LAZY[$__kk_lz_c]-} ]] || continue
+        kk._lazy_load "$__kk_lz_c" || __kk_lz_rc=1
+    done
+    return $__kk_lz_rc
+}
+
+kk._lazy_drop() {   # CLASS
+    [[ ${__KKLASS_TABLES[@]@a} == A ]] && kk._is_ident "${1-}" || return 0
+    local __kk_lz_e=${_KKLASS_LAZY[$1]-} __kk_lz_v
+    unset '_KKLASS_LAZY[$1]' '_KKLASS_LAZY_DONE[$1]'
+    case $__kk_lz_e in
+        [plf]$'\x1f'*) ;;
+        *) return 0 ;;
+    esac
+    __kk_lz_e=${__kk_lz_e#?$'\x1f'*$'\x1f'*$'\x1f'}         # TEXT_VAR<US>STUBS
+    __kk_lz_v=${__kk_lz_e%%$'\x1f'*}
+    unset -v "$__kk_lz_v"
+    kk._lazy_unstub "$1" "${__kk_lz_e#*$'\x1f'}"
     return 0
 }
 
@@ -740,6 +1042,8 @@ kk._ckk_class() {
     fi
     __kk_s=${__kk_s//$'\x1e'/${__KK_CKK_FILE-}}
     kk._class_verdict "$1" "$__kk_s" || return 1
+    # a lazy class of this name: the dump replaces it whole (LAZY_PLAN H8)
+    [[ -z ${_KKLASS_LAZY[$1]+x}${_KKLASS_LAZY_DONE[$1]+x} ]] || kk._lazy_drop "$1"
     __KK_CKK_SITE=$__kk_site
     return 0
 }
@@ -749,6 +1053,16 @@ kk._ckk_class() {
 # and mark it built from a cache (R1: its source's own declaration is then
 # skipped silently).
 kk._ckk_built() {
+    # a lazy parent (chain) is loaded now: the dump reads its body functions
+    # (LAZY_PLAN H4); when it cannot be, the class is not built
+    if [[ -n ${_KKLASS_LAZY[*]+x} ]]; then
+        local __kk_pv=${1}_parent_class
+        if ! kk._lazy_pre "${!__kk_pv-}"; then
+            unset -v "${1}_class_methods"; unset -f "$1.new"   # not a class, no parent to a subclass
+            echo "kklass: class '$1' of a compiled cache not built: its parent class '${!__kk_pv-}' cannot be loaded" >&2
+            return 1
+        fi
+    fi
     kk._class_register "$1" "${__KK_CKK_SITE-}" "${__KK_CKK_UNIT-}" || return
     _KKLASS_CLASS_CKK[$1]=1
 }
@@ -1383,7 +1697,10 @@ kk._class_derives_from() {
 kk.isAbstract() {
     case a in A) kk.decl._ncm_off kk.isAbstract "$@"; return ;; esac   # exact names under nocasematch (K3; `case` is the cheapest probe)
     kk._is_ident "${1:-}" || return 2
-    declare -p "${1}_class_methods" &>/dev/null || return 2
+    if ! declare -p "${1}_class_methods" &>/dev/null; then
+        # a lazy class is loaded first, silently (LAZY_PLAN H5)
+        [[ -n ${_KKLASS_LAZY[*]+x} ]] && kk._lazy_need "$1" && declare -p "${1}_class_methods" &>/dev/null || return 2
+    fi
     local __kk_ia="${1}_class_abstract"
     if [[ "${!__kk_ia:-}" == 1 ]]; then
         return 0
@@ -2375,6 +2692,17 @@ kk._build_class_runtime() {
     kk.decl._validate_ident "$class_name" "class name" || return 1
     kk.decl._validate_ident "$parent_class" "parent class name" || return 1
 
+    # Lazy classes (LAZY_PLAN H4): a lazy class of this name is loaded before
+    # anything below judges or replaces it, and so is the parent chain the
+    # build copies from (declareClass did both for endImplementation's call)
+    if [[ -n ${_KKLASS_LAZY[*]+x} ]]; then
+        kk._lazy_pre "$class_name" || :
+        if ! kk._lazy_pre "$parent_class"; then
+            echo "kk._build_class_runtime: class '$class_name' not built: its parent class '$parent_class' cannot be loaded" >&2
+            return 1
+        fi
+    fi
+
     # Declaration sites ("Duplicate identifier", uses U2a — see the top of this
     # file), checked BEFORE any runtime state is created/replaced below, so an
     # already-built original is left fully intact. endImplementation builds a
@@ -3008,11 +3336,14 @@ _defineMethodType() {
     kk.decl._validate_ident "$class_name" "class name" || return 1
     kk.decl._validate_member "$method_name" "method name" || return 1
 
-    # Check if class exists
+    # Check if class exists (a lazy class is loaded first: LAZY_PLAN H6)
     local class_meths_var="${class_name}_class_methods"
     if ! declare -p "$class_meths_var" &>/dev/null; then
-        echo "define${func_name}: Class '$class_name' does not exist" >&2
-        return 1
+        [[ -z ${_KKLASS_LAZY[*]+x} ]] || kk._lazy_pre "$class_name" || :
+        if ! declare -p "$class_meths_var" &>/dev/null; then
+            echo "define${func_name}: Class '$class_name' does not exist" >&2
+            return 1
+        fi
     fi
 
     # The body text (shared with defineClass): the func marker; a nofields
