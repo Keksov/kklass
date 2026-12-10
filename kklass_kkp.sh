@@ -45,11 +45,12 @@ kkp._boot_line() {
 
 # kkp._prescan_unit FILE -> __kkp_unit: the X of `unit X;` when it is the first
 # statement (blank lines and // comments skipped), else ''. rc 1 = a `unit`
-# statement that is not `unit NAME;` (printed with FILE:LINE).
+# statement that is not `unit NAME;` (printed with FILE:LINE). The lines are
+# the caller's __kkp_lines (kkp.compile's `mapfile -t` of FILE).
 kkp._prescan_unit() {
     local raw line n=0
     __kkp_unit=""
-    while IFS= read -r raw || [[ -n "$raw" ]]; do
+    for raw in "${__kkp_lines[@]}"; do
         n=$((n + 1))
         line="$(kkp._trim "${raw%$'\r'}")"
         [[ -n "$line" && "$line" != //* ]] || continue
@@ -68,7 +69,7 @@ kkp._prescan_unit() {
                 ;;
         esac
         return 0
-    done < "$1"
+    done
     return 0
 }
 
@@ -329,6 +330,13 @@ kkp.compile() {
     # U36/U33: `unit X;` must name the file (its stem) — checked before anything is written
     local __kkp_unit="" stem="${input_file##*/}" unit_seen=0 boot_done=0 pending_uses=""
     stem="${stem%.*}"
+    # The file is read ONCE, with mapfile (the core read audit, K1): a line
+    # read loop in a UTF-8 locale on bash 5.1/5.2 merges a line that ends in a
+    # lone UTF-8 lead byte (a Latin-1 `é` in a comment) with the next one, so
+    # a statement after it was silently lost; mapfile is not hit. A last line
+    # without an LF is kept; a NUL byte ends its line (the rest is dropped).
+    local -a __kkp_lines=()
+    mapfile -t __kkp_lines < "$input_file" || return 1
     kkp._prescan_unit "$input_file" || return 1
     if [[ -n "$__kkp_unit" && "$__kkp_unit" != "$stem" ]]; then
         echo "Error: unit name '$__kkp_unit' does not match the file name '${input_file##*/}' (a unit's name is its file stem: unit $stem;)" >&2
@@ -352,7 +360,7 @@ kkp.compile() {
     fi
 
     local line_no=0
-    while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    for raw_line in "${__kkp_lines[@]}"; do
         line_no=$((line_no + 1))
         line="${raw_line%$'\r'}"
         line="$(kkp._trim "$line")"
@@ -559,7 +567,7 @@ kkp.compile() {
                 continue
             fi
         fi
-    done < "$input_file"
+    done
 
     if (( in_method )); then
         echo "Error: Unterminated implementation block in $input_file" >&2

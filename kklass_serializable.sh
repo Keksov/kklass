@@ -115,8 +115,17 @@ addSerializable() {
 #                   kk.debug "Error: ..."; kk._return ''; return 1
 #               fi
 #               if (( ${#1} < 16384 )); then IFS=':' read -r a b <<< ${1#C':'}
-#               else IFS=':' read -r a b < <(printf '%s\n' "${1#C':'}"); fi
+#               else IFS=':' read -r a b < <(printf '%s\n' "${1#C':'}"); fi || :
+#               a=${a%$'\n'} b=${b%$'\n'}
 #               kk._return "$this"
+# The third line (the core read audit, K3): on bash 5.1/5.2 in a UTF-8 locale
+# a record whose last field ends in a lone UTF-8 lead byte (a Latin-1 `é`)
+# reads that byte and the added newline as one character: the read runs to
+# EOF (rc 1, hence `|| :`, so set -e cannot abort the method; read assigns
+# all the same) and, IFS holding no LF, keeps the LF in the field. Stripping
+# one trailing LF from every field undoes it — locale-free (a readonly or any
+# LC_ALL is fine, a multibyte separator still splits) and a no-op on bash 5.3
+# (a field cannot hold an LF: the record is one line).
 # (the here-string word undergoes neither word splitting nor globbing, and the
 # single-quoted part of the #-pattern is literal, inside the double quotes
 # too). A record of 16384 characters or more (4 bytes each at most: 64 KiB)
@@ -135,10 +144,11 @@ _addSerializable_string() {
     local separator="$2"
     local props_list="$3"
 
-    local prop_values="" prop_read="" prop
+    local prop_values="" prop_read="" prop_strip="" prop
     for prop in $props_list; do
         prop_values+="'${separator}'\"\${${prop}-}\""
         prop_read+=" ${prop}"
+        prop_strip+=" ${prop}=\${${prop}%\$'\\n'}"
     done
 
     local toString_body="printf '%s\\n' \"${class_name}\"${prop_values}"
@@ -148,7 +158,8 @@ _addSerializable_string() {
     return 1
 fi
 if (( \${#1} < 16384 )); then IFS='${separator}' read -r${prop_read} <<< \${1#${class_name}'${separator}'}
-else IFS='${separator}' read -r${prop_read} < <(printf '%s\\n' \"\${1#${class_name}'${separator}'}\"); fi
+else IFS='${separator}' read -r${prop_read} < <(printf '%s\\n' \"\${1#${class_name}'${separator}'}\"); fi || :
+${prop_strip# }
 kk._return \"\$this\""
 
     # Register through the one dynamic-method path (F10): owner, cache and the
@@ -555,7 +566,8 @@ saveObjects() {
 #     Inside $( ) the count is printed once (kcl §1.1).
 #   * rc 2, RESULT='': ARRAY_NAME is not a usable output name (kk._outName:
 #     not an identifier, or reserved — RESULT, this, state, __kk_*, ...) or
-#     CLASS is not a built class. rc 1, RESULT='': FILE is not a regular file.
+#     CLASS is not a built class. rc 1, RESULT='': FILE is not a regular file
+#     or cannot be read.
 #   All locals carry the __kk_ prefix, which kk._outName refuses, so an
 #   output array named line / count / file / ... binds the caller's array.
 loadObjects() {
@@ -580,7 +592,20 @@ loadObjects() {
 
     local __kk_line __kk_t __kk_m __kk_name __kk_rc
     local __kk_n=0 __kk_loaded=0 __kk_refused=0 __kk_lno=0
-    while IFS= read -r __kk_line || [[ -n $__kk_line ]]; do
+    # The file is read ONCE, with mapfile (the core read audit, K2): a line
+    # read loop in a UTF-8 locale on bash 5.1/5.2 merged a record that ends in
+    # a lone UTF-8 lead byte (a Latin-1 `é`) with the next one; mapfile is not
+    # hit and needs no locale switch, so the class's .new / fromString /
+    # fromJSON run in the caller's locale, as before (their stdin is now the
+    # caller's, no longer FILE). A last line without an LF is kept; a NUL byte
+    # ends its line.
+    local -a __kk_lines=()
+    if ! mapfile -t __kk_lines 2>/dev/null < "$__kk_file"; then
+        kk.debug "Error: loadObjects: file '$__kk_file' cannot be read"
+        RESULT=""
+        return 1
+    fi
+    for __kk_line in "${__kk_lines[@]}"; do
         __kk_lno=$(( __kk_lno + 1 ))
         __kk_t="${__kk_line#"${__kk_line%%[![:space:]]*}"}"
         [[ -n "$__kk_t" ]] || continue
@@ -618,7 +643,7 @@ loadObjects() {
         fi
         __kk_arr+=("$__kk_name")
         __kk_loaded=$(( __kk_loaded + 1 ))
-    done < "$__kk_file"
+    done
 
     kk.debug "Loaded $__kk_loaded objects from $__kk_file"
     RESULT="$__kk_loaded"

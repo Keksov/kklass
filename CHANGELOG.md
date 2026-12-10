@@ -9,6 +9,39 @@ at the change for readers who want the diff.
 
 ## Unreleased
 
+### Latin-1 bytes in user text on bash 5.1 / 5.2 (2026-12-10, core read audit R2-K)
+
+bash 5.1 / 5.2 in a UTF-8 locale read a lone UTF-8 lead byte (a Latin-1 `é`,
+0xE9) and the newline after it as one character. kklass no longer reads user
+text with such a `read`:
+
+* **`.kkp` translation** (`kklass_kkp.sh`): a line ending in such a byte (a
+  Latin-1 comment) swallowed the next line — a statement silently vanished
+  from its method, or a comment before `unit X;` hid the unit header. The file
+  is now read with `mapfile`.
+* **`loadObjects`**: a string-format record ending in such a byte swallowed
+  the next record (2 objects of 3). The file is now read with `mapfile`; the
+  class's `.new` / `fromString` / `fromJSON` run with the caller's stdin (no
+  longer the file); an unreadable FILE is rc 1, `RESULT=''`.
+* **`fromString`** (string format): a record whose last field ends in such a
+  byte kept a newline in that field, and the read's rc 1 aborted a caller
+  under `set -e`. The generated body strips one trailing newline from every
+  field and ignores that rc (one expansion per property; a multibyte
+  separator still works).
+* **Compiler and messages:** a source file name ending in such a byte gave
+  the cache a site path with a newline (and the duplicate-class message
+  showed one); a function name ending in one could hide the next name from
+  the compiler (a class or its `.new` missing from the cache). The path
+  splits are word splits under `set -f`, the name lists are `mapfile`s.
+* Behaviour change of the `mapfile` reads (`.kkp`, `loadObjects`): a NUL byte
+  ends its line (the rest of the line is dropped; a `read` dropped only the
+  NUL). Under Cygwin / MSYS2's `set -o igncr`, `read` dropped a line's CR and
+  `mapfile` keeps it: `loadObjects` now hands a CRLF file's lines to
+  `fromString` / `fromJSON` with the CR (the `.kkp` translator strips it as
+  before).
+* Contributors: `tests/156_ReadLocale.sh` checks every `read` in kklass (see
+  CONTRIBUTING.md); `tests/155_ReadLocaleFixes.sh` pins the fixes.
+
 ### Field-free bodies: `nofields` (2026-11-19, fv ledger K-8)
 
 * **New method modifier `nofields`:** the body is built without the field

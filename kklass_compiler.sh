@@ -24,13 +24,17 @@ kk.compiler._collect_classes() {
     local -n output_ref="$output_array_name"
     local function_name=""
 
+    # mapfile, not a read loop (the core read audit, K5): a name ending in a
+    # lone UTF-8 lead byte cannot merge with the next one on bash 5.1/5.2
+    local -a __kk_fns=()
+    mapfile -t __kk_fns < <(compgen -A function)
     output_ref=()
-    while IFS= read -r function_name; do
+    for function_name in "${__kk_fns[@]}"; do
         if [[ "$function_name" == *.new ]] \
             && declare -p "${function_name%.new}_class_methods" &>/dev/null; then
             output_ref+=("${function_name%.new}")
         fi
-    done < <(compgen -A function)
+    done
 }
 
 # Emit `declare -p NAME` for every variable NAME, rewritten to declare into the
@@ -51,13 +55,18 @@ kk.compiler._dump_vars() {
 }
 
 # kk.compiler._fold PATH -> REPLY: backslashes -> `/`, `.`, `..` and `//` folded
-# lexically (an absolute PATH; a drive prefix C: is kept).
+# lexically (an absolute PATH; a drive prefix C: is kept). The split is word
+# splitting under set -f (the core read audit, K4: an `IFS=/ read -a <<<`
+# kept the here-string's LF in a last segment ending in a lone UTF-8 lead
+# byte on bash 5.1/5.2); its fields are those of read -a.
 kk.compiler._fold() {
-    local p="$1" pre="" seg
+    local -
+    set -f
+    local p="$1" pre="" seg IFS=/
     local -a in=() out=()
     p="${p//\\//}"
     if [[ "$p" == [A-Za-z]:/* ]]; then pre="${p:0:2}"; p="${p:2}"; fi
-    IFS=/ read -r -a in <<< "$p"
+    in=($p)
     for seg in "${in[@]}"; do
         case "$seg" in
             ''|.) ;;
@@ -65,17 +74,19 @@ kk.compiler._fold() {
             *) out+=("$seg") ;;
         esac
     done
-    local IFS=/
     REPLY="$pre/${out[*]}"
 }
 
 # kk.compiler._relpath DIR FILE -> REPLY: FILE relative to DIR (both folded,
-# absolute); FILE itself when they share nothing but the root.
+# absolute); FILE itself when they share nothing but the root. The splits are
+# word splitting under set -f, as in kk.compiler._fold (K4).
 kk.compiler._relpath() {
+    local -
+    set -f
     local -a d=() f=()
     local i=0 j up="" IFS=/
-    read -r -a d <<< "${1#/}"
-    read -r -a f <<< "${2#/}"
+    d=(${1#/})
+    f=(${2#/})
     while (( i < ${#d[@]} && i < ${#f[@]} - 1 )) && [[ "${d[i]}" == "${f[i]}" ]]; do i=$((i + 1)); done
     if (( i == 0 )); then REPLY="$2"; return 0; fi
     for (( j = i; j < ${#d[@]}; j++ )); do up+="../"; done
@@ -317,10 +328,9 @@ HEADER
         # Every <Class>.* function: .new (and the abstract-guard wrapper's
         # __decl_new_impl), .constructor, static accessors, static methods and
         # their __static_ bodies.
+        # mapfile, not a read loop (K5, as kk.compiler._collect_classes)
         fn_names=()
-        while IFS= read -r fn_name; do
-            [[ -n "$fn_name" ]] && fn_names+=("$fn_name")
-        done < <(compgen -A function "${class_name}.")
+        mapfile -t fn_names < <(compgen -A function "${class_name}.")
         # kk._fn_text = the `declare -f` text; kk._fn_text_cr writes a raw CR
         # (a $'\r' word) so that sourcing the cache keeps it (L7.2-K)
         for fn_name in "${fn_names[@]}"; do

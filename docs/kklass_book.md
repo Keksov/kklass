@@ -2597,7 +2597,12 @@ neither gets a `Warning:` line on stderr and is skipped.
   `Loaded N objects from FILE` line is now a `kk.debug` line
   (`VERBOSE_KKLASS=debug`);
 * rc 2 (`RESULT=''`) also for a CLASS that is not a built class; rc 1
-  (`RESULT=''`, silent) when FILE does not exist.
+  (`RESULT=''`, silent) when FILE does not exist or cannot be read;
+* FILE is read whole first (`mapfile`), so the `from*` methods run with the
+  caller's stdin; any bytes are read as they are on every bash (a Latin-1
+  byte at a line's end no longer merges two records on bash 5.1 / 5.2); a NUL
+  byte ends its line, and a CR is kept even under Cygwin / MSYS2's
+  `set -o igncr` (a CRLF file reaches the `from*` methods with the CR).
 
 `loadObjects` creates instances of **one** class: keep one file per class
 (a line of another class is refused — by `fromJSON`'s `__class__` check or by

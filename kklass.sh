@@ -412,8 +412,13 @@ kk._class_site_same() {
 
 # kk._class_site_text SITE -> __kk_site_txt: "FILE:LINE <- FILE:LINE ..." from
 # the absolute positions, each FILE normalised lexically (`\` -> `/`, `.`, `..`
-# and `//` folded), a pseudo file as "(no file)" — for messages only.
+# and `//` folded), a pseudo file as "(no file)" — for messages only. A path
+# is split by word splitting under set -f (the core read audit, K4: an
+# `IFS=/ read -a <<<` kept the here-string's LF in a last part ending in a
+# lone UTF-8 lead byte on bash 5.1/5.2).
 kk._class_site_text() {
+    local -
+    set -f
     local -a __a __s __o
     local __p __f __pre __g __t="" IFS=/
     IFS=$'\x1f' read -r -a __a <<<"${1#*$'\x1d'}"
@@ -425,7 +430,7 @@ kk._class_site_text() {
             *)
                 [[ $__f == [A-Za-z]:/* ]] && { __pre=${__f:0:2}; __f=${__f:2}; }
                 __o=()
-                IFS=/ read -r -a __s <<<"$__f"
+                __s=($__f)
                 for __g in "${__s[@]}"; do
                     case $__g in
                         ''|.) ;;
