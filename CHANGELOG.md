@@ -9,6 +9,17 @@ at the change for readers who want the diff.
 
 ## Unreleased
 
+### Site records after an image start (2026-12-11, LAZY_PLAN L1 critic, pre-existing)
+
+`kk._class_site` skips the frames of a load image kkore sourced (kkore's
+`__KK_IMG_LOADED`), as it skips kklass's own files: after an image start
+kklass's functions are defined by the image, and a class built plainly
+afterwards recorded positions in it as its site, which broke a chained image
+written on top (kkore 028). The duplicate-class guard compares sites made the
+same way, so a re-source of the same file is still the same site. Limit: a
+class built at run time by a unit function that came from an image records
+that function's caller, not the unit file, as its innermost position.
+
 ### Lazy classes: the loader (2026-12-10, LAZY_PLAN option D, stage L0)
 
 Groundwork for the image start (L1, kkore): a class can be registered

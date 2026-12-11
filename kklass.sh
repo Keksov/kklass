@@ -358,6 +358,10 @@ kk._class_site() {
             case ${__f##*/} in
                 kklass.sh|kklass_decl.sh|kklass_pascal.sh|kklass_kkp.sh|kklass_serializable.sh|kklass_autoload.sh|kklass_compiler.sh) continue ;;
             esac
+            # a load image kkore sourced (kk.image): after an image start
+            # kklass's functions are defined by it — skipped as kklass's own
+            # files are (a site with its positions would be no file's)
+            if [[ -n $__f && ${__KK_IMG_LOADED[@]@a} == A && -n ${__KK_IMG_LOADED[$__f]+x} ]]; then continue; fi
         fi
         __started=1
         # `source <( )` where the substitution is a FIFO (FreeBSD's pkg bash:
