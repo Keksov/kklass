@@ -923,4 +923,67 @@ TBase.Draw
 k draw=0' \
 'L: TBase=d'
 
+# ===========================================================================
+# §20 kk._lazy_classvar (L1 critic I2): every variable a class build makes
+#     (defineClass with static / computed / lazy members, declareClass with
+#     fields, properties, class vars, virtual / abstract / override, a
+#     serializable class) is on kklass's one list of per-class tables
+# ===========================================================================
+cat > "$TMPD/S20.sh" <<'EOF'
+source "$KKLASS_DIR/kklass.sh" || exit 9
+source "$KKLASS_DIR/kklass_serializable.sh" || exit 9
+mapfile -t pre < <(compgen -v)
+declare -A before=()
+for v in "${pre[@]}"; do before[$v]=1; done
+defineClass CvA "" property name property area getArea lazy_property sum calcSum \
+    static_property count static_method bump 'count=$((count + 1))' \
+    method getArea 'echo 1' method calcSum 'echo 2'
+defineClass CvB CvA method more 'echo more'
+declareClass CvD ""
+field FV
+property V read FV write FV
+classVar Total
+constructor Create
+virtual
+procedure Run
+abstract
+procedure Todo
+classFunction GetTotal
+endClass
+implementConstructor CvD 'FV=$1'
+implement CvD.Run 'echo run'
+implement CvD.GetTotal 'RESULT=$Total'
+endImplementation CvD
+declareClass CvE CvD
+override
+procedure Todo
+endClass
+implement CvE.Todo 'echo todo'
+endImplementation CvE
+defineSerializableClass CvS "" ":" string property a property b
+bad="" n=0
+mapfile -t post < <(compgen -v)
+for v in "${post[@]}"; do
+    [[ -z ${before[$v]-} ]] || continue
+    for c in CvA CvB CvD CvE CvS; do
+        if [[ $v == "${c}_"* ]]; then
+            s=${v#"${c}_"}
+            n=$((n + 1))
+            [[ $s == parent_class ]] || kk._lazy_classvar "$s" || bad+=" $v"
+        fi
+    done
+done
+(( n > 40 )) && echo "many=yes" || echo "many=no ($n)"
+echo "unlisted=[${bad# }]"
+kk._lazy_classvar data; echo "data=$?"; kk._lazy_classvar class; echo "class=$?"; kk._lazy_classvar cache; echo "cache=$?"
+EOF
+kt_test_start "20.1 kk._lazy_classvar lists every per-class table a build makes (defineClass, declareClass, serializable); instance and unit names are not on it"
+out=$(KKLASS_DIR="$KKLASS_DIR" TMPD="$TMPD" "$BASH" "$TMPD/S20.sh" 2>&1)
+want='many=yes
+unlisted=[]
+data=1
+class=1
+cache=1'
+if [[ $out == "$want" ]]; then kt_test_pass "20.1 kk._lazy_classvar covers the class tables"; else kt_test_fail "20.1 kk._lazy_classvar: got [$out]"; fi
+
 kt_test_log "157_LazyClasses.sh completed"

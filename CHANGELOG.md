@@ -9,6 +9,19 @@ at the change for readers who want the diff.
 
 ## Unreleased
 
+### Lazy classes: text helpers for the image writer (2026-12-11, LAZY_PLAN stage L1)
+
+Internal helpers for kkore's v2 image writer, so an image registers a lazy
+class exactly as `kk._lazy_reg` does: `kk._lazy_entry CLASS PARENT TEXT_VAR
+"STUBS"` builds the `_KKLASS_LAZY` entry, `kk._lazy_stubtext CLASS "STUBS"`
+the stub definitions, and `kk._lazy_regtext OUTVAR CLASS PARENT TEXT_VAR
+[STUB...]` the whole registration as code (parent scalar, stubs, entry);
+`kk._lazy_reg` now uses the first two. `kk._lazy_classvar SUFFIX` is the one
+list of kklass's per-class table names (`class_*`, `method_*`, `decl_*`,
+`static_*`, `property_*`, the template, the bodies …) the writer may put into
+a class's text; test 157 §20 checks that every variable a class build makes
+is on it. No change on the eager call path.
+
 ### Site records after an image start (2026-12-11, LAZY_PLAN L1 critic, pre-existing)
 
 `kk._class_site` skips the frames of a load image kkore sourced (kkore's

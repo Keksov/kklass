@@ -640,6 +640,16 @@ kk._class_instances() {
 #   extglob / expand_aliases state (what the text parses under: the image key
 #   holds it) is recorded with the class. rc 0; rc 1 CLASS is built (it has
 #   ${CLASS}_class_methods) or lazy already; rc 2 a malformed call (kk.debug).
+# kk._lazy_regtext OUTVAR CLASS PARENT TEXT_VAR [STUB...] — the registration
+#   as TEXT for an image (LAZY_PLAN §7.1 Q2, stage L1: kkore's writer emits
+#   it, the start sources it): OUTVAR = three kinds of lines — `declare -g
+#   CLASS_parent_class=PARENT` (%q), one stub line per STUB (the text
+#   kk._lazy_reg evaluates), `_KKLASS_LAZY[CLASS]=ENTRY` (%q: the state
+#   kk._lazy_reg stores, the parse options of THIS shell — the writer's, which
+#   the image key carries to every start). Sourced where no CLASS is built or
+#   lazy, it leaves what `kk._lazy_reg CLASS PARENT TEXT_VAR STUB...` leaves
+#   (kkore 032 compares the two). Checks and rc 2 as kk._lazy_reg (and
+#   OUTVAR an identifier); no state is read or written but OUTVAR.
 #
 # The TEXT: bash text that defines the class's variables and its functions
 #   (CLASS.*, __kkm.CLASS.*, __kkc.CLASS, in the `declare -f` form), evaluated
@@ -751,24 +761,84 @@ kk._lazy_reg() {   # CLASS PARENT TEXT_VAR [STUB...]
     case ${_KKLASS_LAZY[$__kk_lz_c]-} in
         [plf]*) kk.debug "kk._lazy_reg $__kk_lz_c: the class is lazy already"; return 1 ;;
     esac
-    if [[ :$BASHOPTS: == *:extglob:* ]]; then __kk_lz_o+=e; fi
-    if [[ :$BASHOPTS: == *:expand_aliases:* ]]; then __kk_lz_o+=a; fi
     unset '_KKLASS_LAZY_DONE[$__kk_lz_c]'
     declare -g "${__kk_lz_c}_parent_class=$__kk_lz_p"
     kk._lazy_stubs "$__kk_lz_c" "${__kk_lz_s# }"
-    _KKLASS_LAZY[$__kk_lz_c]=p$'\x1f'$__kk_lz_p$'\x1f'$__kk_lz_o$'\x1f'$__kk_lz_v$'\x1f'${__kk_lz_s# }
+    kk._lazy_entry "$__kk_lz_c" "$__kk_lz_p" "$__kk_lz_v" "${__kk_lz_s# }"
+    _KKLASS_LAZY[$__kk_lz_c]=$__kk_lz_o
     return 0
 }
 
-# kk._lazy_stubs CLASS "NAME..." — define the stubs (one eval).
-kk._lazy_stubs() {
-    local __kk_lz_w=$2 __kk_lz_f __kk_lz_t=""
+# kk._lazy_classvar SUFFIX — rc 0 when CLASS_SUFFIX names one of kklass's own
+# per-class tables (what defineClass / declareClass / the pascal syntax and
+# the static members create for a class: the method, property, decl and
+# static tables, the bodies, the template, the constructor body ...), 1 for
+# any other name. The one list of them: kkore's v2 image writer puts only
+# these into a lazy class's text (every other CLASS_* variable of a unit
+# stays eager — LAZY_PLAN L1 critic I2); kklass test 157 checks that every
+# class variable a build makes is on it. Not instance state (X_class,
+# X_data, X_lazy_*), not the registration's own ${CLASS}_parent_class.
+kk._lazy_classvar() {
+    case ${1-} in
+        class_*|method_*|static_*|property_*|decl_*|_pascal_overrides|abstract_methods|constructor_body \
+        |destructor_name|instance_template|has_nonpublic|lazy_inits|computed_getters|computed_setters) return 0 ;;
+    esac
+    return 1
+}
+
+# kk._lazy_entry CLASS PARENT TEXT_VAR "NAME..." -> __kk_lz_o (the caller's
+# local): the _KKLASS_LAZY entry of a class registered now (state p, the
+# parse options of this shell). kk._lazy_reg and kk._lazy_regtext.
+kk._lazy_entry() {
+    __kk_lz_o=""
+    if [[ :$BASHOPTS: == *:extglob:* ]]; then __kk_lz_o+=e; fi
+    if [[ :$BASHOPTS: == *:expand_aliases:* ]]; then __kk_lz_o+=a; fi
+    __kk_lz_o=p$'\x1f'$2$'\x1f'$__kk_lz_o$'\x1f'$3$'\x1f'$4
+}
+
+kk._lazy_regtext() {   # OUTVAR CLASS PARENT TEXT_VAR [STUB...]
+    [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off kk._lazy_regtext "$@"; return; }   # exact names (K3)
+    local __kk_lz_r=${1-} __kk_lz_c=${2-} __kk_lz_p=${3-} __kk_lz_v=${4-} __kk_lz_o="" __kk_lz_s="" __kk_lz_f __kk_lz_t="" __kk_lz_q
+    if ! kk._is_ident "$__kk_lz_r" || ! kk._is_ident "$__kk_lz_c" || ! kk._is_ident "$__kk_lz_v" \
+       || { [ -n "$__kk_lz_p" ] && ! kk._is_ident "$__kk_lz_p"; }; then
+        kk.debug "kk._lazy_regtext: usage: kk._lazy_regtext OUTVAR CLASS PARENT TEXT_VAR [STUB...] (identifiers; PARENT may be empty)"
+        return 2
+    fi
+    shift 4
+    (( $# )) || set -- new constructor __decl_new_impl
+    for __kk_lz_f in "$@"; do
+        if ! kk._is_ident "$__kk_lz_f"; then
+            kk.debug "kk._lazy_regtext $__kk_lz_c: not a stub name: '$__kk_lz_f'"
+            return 2
+        fi
+        __kk_lz_s+=" $__kk_lz_f"
+    done
+    printf -v __kk_lz_q 'declare -g %s_parent_class=%q\n' "$__kk_lz_c" "$__kk_lz_p"
+    kk._lazy_stubtext "$__kk_lz_c" "${__kk_lz_s# }"
+    kk._lazy_entry "$__kk_lz_c" "$__kk_lz_p" "$__kk_lz_v" "${__kk_lz_s# }"
+    printf -v __kk_lz_o '_KKLASS_LAZY[%s]=%q\n' "$__kk_lz_c" "$__kk_lz_o"
+    printf -v "$__kk_lz_r" '%s' "$__kk_lz_q$__kk_lz_t$__kk_lz_o"
+    return 0
+}
+
+# kk._lazy_stubtext CLASS "NAME..." -> __kk_lz_t (the caller's local): the
+# stubs' text, one line each (kk._lazy_stubs evaluates it, kk._lazy_regtext
+# emits it).
+kk._lazy_stubtext() {
+    local __kk_lz_w=$2 __kk_lz_f
+    __kk_lz_t=""
     while [ -n "$__kk_lz_w" ]; do
         __kk_lz_f=${__kk_lz_w%% *}
         __kk_lz_w=${__kk_lz_w#"$__kk_lz_f"}
         __kk_lz_w=${__kk_lz_w# }
         __kk_lz_t+="$1.$__kk_lz_f() { kk._lazy_load $1 || return; $1.$__kk_lz_f \"\$@\"; }"$'\n'
     done
+}
+
+# kk._lazy_stubs CLASS "NAME..." — define the stubs (one eval).
+kk._lazy_stubs() {
+    local __kk_lz_t
+    kk._lazy_stubtext "$1" "$2"
     eval "$__kk_lz_t"
 }
 
