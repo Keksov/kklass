@@ -14,7 +14,8 @@
 # No image is needed: the helper lz_make turns a class that was just built
 # into a lazy registration (its text = the class's variables but the parent
 # scalar, its functions in the `declare -f` form, the end mark
-# `__kk_lz_end=CLASS`; the format L1's image writer will emit).
+# `__kk_lz_end=CLASS`; the "ga" form kkore's image writer emits: the variables of one
+# attribute set in one `declare -g` statement, kklass.sh "Lazy classes").
 #
 # Most scenarios run twice in a fresh bash — MODE=eager (the classes as
 # built) and MODE=lazy (the same classes made lazy right after the build) —
@@ -78,19 +79,21 @@ lz_fns() {
 # then kk._lazy_reg CLASS PARENT __kk_lz_CLASS STUB... (no STUB: every CLASS.*
 # function; `-`: kk._lazy_reg's default). rc of kk._lazy_reg.
 lz_make() {
-    local __lz_c=$1 __lz_n __lz_a __lz_t="" __lz_q __lz_k __lz_x __lz_p __lz_cr
+    local __lz_c=$1 __lz_n __lz_a __lz_t="" __lz_q __lz_k __lz_x __lz_p __lz_cr __lz_e=""
     shift
-    local -a __lz_v=() __lz_f=() __lz_s=()
+    local -a __lz_v=() __lz_f=() __lz_s=() __lz_go=()
+    local -A __lz_g=()
     lz_vars "$__lz_c"
     lz_fns "$__lz_c"
     __lz_p=${__lz_c}_parent_class
     __lz_p=${!__lz_p-}
+    # the "ga" form: the variables of one attribute set in one `declare -g`
+    # statement (a caller's local of a name is skipped); an array that holds
+    # a CR on its own, `declare -g<attrs> N=()` + element lines (__lz_e)
     for __lz_n in "${__lz_v[@]}"; do
         [[ $__lz_n == "${__lz_c}_parent_class" ]] && continue
         __lz_a=${!__lz_n@a}
         if [[ $__lz_a == *[aA]* ]]; then
-            # one `declare -g` statement (a caller's local of the name is
-            # skipped); element lines only for an array that holds a CR
             local -n __lz_r=$__lz_n
             __lz_x="" __lz_cr=0
             for __lz_k in "${!__lz_r[@]}"; do
@@ -99,22 +102,28 @@ lz_make() {
                 __lz_x+=$__lz_q
             done
             if (( __lz_cr )); then
-                __lz_t+="declare -g$__lz_a $__lz_n=()"$'\n'
+                __lz_e+="declare -g$__lz_a $__lz_n=()"$'\n'
                 for __lz_k in "${!__lz_r[@]}"; do
                     printf -v __lz_q '%s[%q]=%q' "$__lz_n" "$__lz_k" "${__lz_r[$__lz_k]}"
-                    __lz_t+=$__lz_q$'\n'
+                    __lz_e+=$__lz_q$'\n'
                 done
-            else
-                __lz_t+="declare -g$__lz_a $__lz_n=(${__lz_x# })"$'\n'
+                unset -n __lz_r
+                continue
             fi
+            __lz_q=" $__lz_n=(${__lz_x# })"
             unset -n __lz_r
         elif [[ -n ${!__lz_n+x} ]]; then
-            printf -v __lz_q 'declare -g%s %s=%q' "$__lz_a" "$__lz_n" "${!__lz_n}"
-            __lz_t+=$__lz_q$'\n'
+            printf -v __lz_q ' %s=%q' "$__lz_n" "${!__lz_n}"
         else
-            __lz_t+="declare -g$__lz_a $__lz_n"$'\n'
+            __lz_q=" $__lz_n"
         fi
+        [[ -n ${__lz_g[x$__lz_a]+x} ]] || __lz_go+=("x$__lz_a")
+        __lz_g[x$__lz_a]+=$__lz_q
     done
+    for __lz_k in "${__lz_go[@]}"; do
+        __lz_t+="declare -g${__lz_k#x}${__lz_g[$__lz_k]}"$'\n'
+    done
+    __lz_t+=$__lz_e
     for __lz_n in "${__lz_f[@]}"; do
         kk._fn_text "$__lz_n" __lz_x || return 9
         kk._fn_text_cr __lz_x || :
@@ -597,7 +606,29 @@ echo "tables=${TLeaf_class_methods[*]+left}"
 defineMethod TLeaf x 'echo'; echo "dm=$?"
 VERBOSE_KKLASS=debug kk._lazy_need TLeaf; echo "need=$?"
 EOF
-kt_test_start "10.1 a text without its end mark is not evaluated: every use fails with a message that says why (rc 1), the shell goes on, the class is failed (f), its ancestors are loaded"
+cat > "$TMPD/S10a0.sh" <<'EOF'
+source "$TMPD/fam.sh"
+lz_all TBase TMid TLeaf
+t=$__kk_lz_TLeaf; s=${_KKLASS_LAZY[TLeaf]##*$'\x1f'}
+kk._lazy_drop TLeaf
+__kk_lz_TLeaf=${t%"__kk_lz_end=TLeaf"$'\n'}
+VERBOSE_KKLASS=debug kk._lazy_reg TLeaf TMid __kk_lz_TLeaf $s; echo "reg=$?"
+echo "entry=[${_KKLASS_LAZY[TLeaf]-}] stub=$(declare -F TLeaf.new || echo none)"
+TLeaf.new l1 2>/dev/null; echo "new=$?"
+__kk_lz_TLeaf=$t
+kk._lazy_reg TLeaf TMid __kk_lz_TLeaf $s; echo "reg=$?"
+TLeaf.new l1 >/dev/null; echo "new=$? ${_KKLASS_LAZY_DONE[TLeaf]-}"
+EOF
+kt_test_start "10.1 a text without its end mark is refused by kk._lazy_reg (rc 2, a debug line that says why; the check moved there from every load, L4a): nothing registered, no stub; the whole text registers and loads"
+run S10a0 lazy
+want_out='reg=2
+entry=[] stub=none
+new=127
+reg=0
+new=0 1'
+if [[ $OUT == "$want_out" && $ERR == "kk._lazy_reg TLeaf: its text '__kk_lz_TLeaf' has no end mark (cut or damaged)" && $RC == 0 ]]; then kt_test_pass "ok"; else kt_test_fail "rc=$RC out='${OUT//$'\n'/|}' err='${ERR//$'\n'/|}'"; fi
+
+kt_test_start "10.1b a text cut after its registration (its end mark gone): evaluated up to the cut, the end mark not executed — every use fails with a message that says why (rc 1), the shell goes on, the class is failed (f), not a class (no method table: no half-built class), its stubs back, its ancestors are loaded"
 run S10a lazy
 m="kklass: class TLeaf cannot be loaded: an earlier load of it failed"
 want_err="$m
@@ -613,7 +644,7 @@ stub kept
 tables=
 dm=1
 need=1'
-m0="kklass: class TLeaf cannot be loaded: its text has no end mark (cut or damaged), not evaluated"
+m0="kklass: class TLeaf cannot be loaded: the eval of its text stopped before the end mark"
 if [[ $OUT == "$want_out" && $ERR == "$m0"$'\n'"$want_err" && $RC == 0 ]]; then kt_test_pass "ok"; else kt_test_fail "rc=$RC out='${OUT//$'\n'/|}' err='${ERR//$'\n'/|}'"; fi
 
 cat > "$TMPD/S10b.sh" <<'EOF'

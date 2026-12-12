@@ -639,7 +639,9 @@ kk._class_instances() {
 #   real function again with every argument; its rc passes through. The
 #   extglob / expand_aliases state (what the text parses under: the image key
 #   holds it) is recorded with the class. rc 0; rc 1 CLASS is built (it has
-#   ${CLASS}_class_methods) or lazy already; rc 2 a malformed call (kk.debug).
+#   ${CLASS}_class_methods) or lazy already; rc 2 a malformed call (kk.debug),
+#   a TEXT without its end mark among them (checked here, once — LAZY_PLAN
+#   §7.7: no longer at every load).
 # kk._lazy_regtext OUTVAR CLASS PARENT TEXT_VAR [STUB...] — the registration
 #   as TEXT for an image (LAZY_PLAN §7.1 Q2, stage L1: kkore's writer emits
 #   it, the start sources it): OUTVAR = three kinds of lines — `declare -g
@@ -657,16 +659,21 @@ kk._class_instances() {
 #   is the end mark `__kk_lz_end=CLASS` (a newline after it or not). The parent
 #   scalar and the kklass registries are not in it. It runs inside functions,
 #   where a caller may hold a `local` of a table's name, so every variable is
-#   written with `declare -g` (which skips the caller's locals):
-#     a scalar     declare -g<ATTRS> NAME=VALUE
-#     an array     declare -g<ATTRS> NAME=([KEY]=VALUE ...)   (one statement)
-#     an unset one declare -g<ATTRS> NAME
-#   (KEY / VALUE `printf %q` quoted). Only an array with a CR in a key or a
-#   value is written `declare -g<ATTRS> NAME=()` then one `NAME[KEY]=VALUE`
-#   line per element: Git-bash's bash 5.3 drops the CR from a compound
-#   assignment. Such element lines would land in a caller's local of that
-#   name (the one exception). L1's image writer emits this format;
-#   tests/157_LazyClasses.sh makes it from a built class (lz_make).
+#   written with `declare -g` (which skips the caller's locals), the
+#   variables of one attribute set in ONE statement (the "ga" form, LAZY_PLAN
+#   §7.6 / §7.7: one declare per kind costs less than one per name):
+#     scalars      declare -g<ATTRS> NAME=VALUE NAME2=VALUE2 NAME3 ...
+#     arrays       declare -g<ATTRS> NAME=([KEY]=VALUE ...) NAME2=() NAME3 ...
+#   (ATTRS the attributes, `a` / `A` for an array — one statement per
+#   attribute set; a NAME without `=` is declared without a value; KEY /
+#   VALUE `printf %q` quoted). Only an array with a CR in a key or a value
+#   is written on its own, `declare -g<ATTRS> NAME=()` then one
+#   `NAME[KEY]=VALUE` line per element: Git-bash's bash 5.3 drops the CR
+#   from a compound assignment. Such element lines would land in a caller's
+#   local of that name (the one exception). The order of the statements is
+#   free (every name is set once). The image writer (kkore kk._img__lazy)
+#   emits this format; tests/157_LazyClasses.sh makes it from a built class
+#   (lz_make).
 #
 # kk._lazy_need CLASS — load CLASS now if it is lazy and not loaded yet. Runs
 #   under `local -; set +euaxv`, nocasematch off and the recorded parse options
@@ -674,15 +681,24 @@ kk._class_instances() {
 #   set -x / set -v / nocasematch / extglob does not matter (H17: set -a would
 #   export every table it defines; -x / -v would trace the whole text). The
 #   parent chain first (H1, H2: an instance or a method owner is always
-#   loaded with every ancestor; an eager parent must be built); the end mark
-#   checked in the text (a cut text is not evaluated at all); the stubs
-#   removed; the eval; the end mark checked as EXECUTED (an eval that stopped
-#   on the way, at a syntax error, never reaches it); the text variable and
-#   the entry unset, the class marked loaded (_KKLASS_LAZY_DONE). (A command
-#   of the text that fails WITHOUT stopping the eval — `declare -g` or an
-#   element line on a readonly variable of the class's name — is not seen
-#   here: L1's start-time clash check of the image's names, decision 3a,
-#   refuses such a shell before anything is registered.) A load inside a
+#   loaded with every ancestor; an eager parent must be built; a parent
+#   loaded already costs no call); the stubs removed (one `unset -f`); the
+#   eval; the end mark checked as EXECUTED (an eval that stopped on the way,
+#   at a syntax error, never reaches it; nor does a text cut after its
+#   registration — kk._lazy_reg checked the end mark in the text once, an
+#   image's texts are its writer's, inside the image's own end mark — which
+#   is so evaluated up to its cut and fails here, with residue); the text
+#   variable and the entry unset, the class marked loaded
+#   (_KKLASS_LAZY_DONE). (A command of the text that fails WITHOUT stopping
+#   the eval — `declare -g` or an element line on a readonly variable of the
+#   class's name — is not seen here: L1's start-time clash check of the
+#   image's names, decision 3a, refuses such a shell before anything is
+#   registered. A name made readonly after the start, before the first use,
+#   is not refused; and since one `declare -g` statement holds all the
+#   arrays of one kind, it costs more than its own table: on bash 5.2 a
+#   readonly one, on 5.3 a bad subscript, aborts the whole statement, so the
+#   other arrays of that statement are lost as well, and the class is still
+#   marked loaded.) A load inside a
 #   subshell is lost with it and runs again in the parent, whose text is
 #   still there (H15). rc 0 loaded (now or before); rc 1 the load
 #   failed (kk.debug says why): when the class's own text failed it is marked
@@ -761,6 +777,11 @@ kk._lazy_reg() {   # CLASS PARENT TEXT_VAR [STUB...]
     case ${_KKLASS_LAZY[$__kk_lz_c]-} in
         [plf]*) kk.debug "kk._lazy_reg $__kk_lz_c: the class is lazy already"; return 1 ;;
     esac
+    # (the end mark, checked here once: a cut text is never registered)
+    if [[ ${!__kk_lz_v} != *$'\n'"__kk_lz_end=$__kk_lz_c" && ${!__kk_lz_v} != *$'\n'"__kk_lz_end=$__kk_lz_c"$'\n' ]]; then
+        kk.debug "kk._lazy_reg $__kk_lz_c: its text '$__kk_lz_v' has no end mark (cut or damaged)"
+        return 2
+    fi
     unset '_KKLASS_LAZY_DONE[$__kk_lz_c]'
     declare -g "${__kk_lz_c}_parent_class=$__kk_lz_p"
     kk._lazy_stubs "$__kk_lz_c" "${__kk_lz_s# }"
@@ -842,20 +863,17 @@ kk._lazy_stubs() {
     eval "$__kk_lz_t"
 }
 
-# kk._lazy_unstub CLASS "NAME..." — remove them.
+# kk._lazy_unstub CLASS "NAME..." — remove them: one `unset -f` (the NAMEs
+# and CLASS are identifiers: split on the blank, no glob character).
 kk._lazy_unstub() {
-    local __kk_lz_w=$2 __kk_lz_f
-    while [ -n "$__kk_lz_w" ]; do
-        __kk_lz_f=${__kk_lz_w%% *}
-        __kk_lz_w=${__kk_lz_w#"$__kk_lz_f"}
-        __kk_lz_w=${__kk_lz_w# }
-        unset -f "$1.$__kk_lz_f"
-    done
+    [ -n "$2" ] || return 0
+    local IFS=' '
+    unset -f $1.${2// / $1.}
 }
 
 kk._lazy_need() {   # CLASS
     local - __kk_lz_c=${1-} __kk_lz_e __kk_lz_p __kk_lz_o __kk_lz_v __kk_lz_s __kk_lz_end="" __kk_lz_r=0 \
-          __kk_lz_why="" __kk_lz_ncm=0 __kk_lz_eg="" __kk_lz_ea=""
+          __kk_lz_why="" __kk_lz_ncm=0 __kk_lz_eg="" __kk_lz_ea="" __kk_lz_x
     set +euaxv
     [[ ${__KKLASS_TABLES[@]@a} == A ]] && kk._is_ident "$__kk_lz_c" || return 2
     __kk_lz_e=${_KKLASS_LAZY[$__kk_lz_c]-}
@@ -888,30 +906,44 @@ kk._lazy_need() {   # CLASS
     elif [[ $__kk_lz_o == *a* ]]; then shopt -s expand_aliases; __kk_lz_ea=-u; fi
     __kk_lz_e=${_KKLASS_LAZY[$__kk_lz_c]}
     _KKLASS_LAZY[$__kk_lz_c]=l${__kk_lz_e:1}
-    # the ancestors first (an eager parent answers 2: then it must be built)
+    # the ancestors first: a lazy parent not loaded yet (or being loaded, or
+    # failed) through its own load; a loaded one needs no call; an eager one
+    # must be built (its method table: `@a` of a table with elements, else
+    # the declare -p — an empty table shows no attributes there)
     if [ -n "$__kk_lz_p" ]; then
-        kk._lazy_need "$__kk_lz_p"
-        case $? in
+        if [[ -n ${_KKLASS_LAZY[$__kk_lz_p]-} ]]; then
+            kk._lazy_need "$__kk_lz_p"
+            __kk_lz_x=$?
+        elif [[ -n ${_KKLASS_LAZY_DONE[$__kk_lz_p]+x} ]]; then
+            __kk_lz_x=0
+        else
+            __kk_lz_x=2
+        fi
+        case $__kk_lz_x in
             1) __kk_lz_why="its parent $__kk_lz_p could not be loaded"; __kk_lz_r=1 ;;
-            2) if ! declare -p "${__kk_lz_p}_class_methods" &>/dev/null; then
+            2) __kk_lz_x="${__kk_lz_p}_class_methods[@]"
+               if [[ -z ${!__kk_lz_x@a} ]] && ! declare -p "${__kk_lz_p}_class_methods" &>/dev/null; then
                    __kk_lz_why="its parent $__kk_lz_p is not a class (forgotten?)"; __kk_lz_r=1
                fi ;;
         esac
     fi
+    # (the end mark in the text is checked once, by kk._lazy_reg; an image's
+    # texts are its writer's, inside the image's own end mark)
     if (( __kk_lz_r )); then
         _KKLASS_LAZY[$__kk_lz_c]=$__kk_lz_e               # not touched: still registered
     elif [[ -z ${!__kk_lz_v+x} ]]; then
         __kk_lz_why="its text variable $__kk_lz_v is gone"
-        __kk_lz_r=1
-    elif [[ ${!__kk_lz_v} != *$'\n'"__kk_lz_end=$__kk_lz_c" && ${!__kk_lz_v} != *$'\n'"__kk_lz_end=$__kk_lz_c"$'\n' ]]; then
-        __kk_lz_why="its text has no end mark (cut or damaged), not evaluated"
         __kk_lz_r=1
     else
         kk._lazy_unstub "$__kk_lz_c" "$__kk_lz_s"
         eval "${!__kk_lz_v}"
         __kk_lz_r=$?
         if (( __kk_lz_r )) || [ "$__kk_lz_end" != "$__kk_lz_c" ]; then
-            __kk_lz_why="the eval of its text failed (rc $__kk_lz_r) or stopped before the end mark"
+            if (( __kk_lz_r )); then
+                __kk_lz_why="the eval of its text failed (rc $__kk_lz_r) or stopped before the end mark"
+            else
+                __kk_lz_why="the eval of its text stopped before the end mark"
+            fi
             __kk_lz_r=1
             unset -v "${__kk_lz_c}_class_methods"
             kk._lazy_stubs "$__kk_lz_c" "$__kk_lz_s"

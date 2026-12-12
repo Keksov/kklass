@@ -9,6 +9,27 @@ at the change for readers who want the diff.
 
 ## Unreleased
 
+### Lazy classes: a cheaper load (2026-12-12, LAZY_PLAN L4a)
+
+A lazy class's first use costs about a fifth less (laptop, the `fvdlg
+--msgbox` classes: 2.9 → 2.2 ms per class on Git-bash, 3.0 → 2.4 on Cygwin;
+LAZY_PLAN §7.7). The loader (`kk._lazy_need`) no longer calls itself for a
+parent that is loaded already (and checks an eager parent's method table
+without a `declare -p` when the table has elements), removes the stubs with one
+`unset -f` (`kk._lazy_unstub`), and no longer scans the whole text for its end
+mark on every load: `kk._lazy_reg` checks the end mark once, at registration
+(rc 2 and a debug line for a text without it); an image's texts are its
+writer's, inside the image's own end mark. A text cut after its registration
+is now evaluated up to the cut and fails at the executed-mark check ("the eval
+of its text stopped before the end mark", the class marked failed,
+its method table unset, its stubs back — with residue, as a syntax error inside
+leaves), where before it was refused unread. The text contract ("Lazy
+classes" in `kklass.sh`) now has the variables of one attribute set in one
+`declare -g` statement (the "ga" form kkore's writer emits), still
+`declare -g` throughout, so a caller's local of a table's name stays
+untouched. Test 157: §10.1 is `kk._lazy_reg`'s refusal, the new §10.1b the cut
+after registration; `lz_make` emits the ga form; §19 unchanged.
+
 ### Lazy classes: text helpers for the image writer (2026-12-11, LAZY_PLAN stage L1)
 
 Internal helpers for kkore's v2 image writer, so an image registers a lazy
