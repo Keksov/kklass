@@ -616,7 +616,7 @@ kk._class_instances() {
 }
 
 # ---------------------------------------------------------------------------
-# Lazy classes (kklass/docs/dev/LAZY_PLAN.md, option D; stage L0 = this
+# Lazy classes (kklass/docs/dev/archive/LAZY_PLAN.md, option D; stage L0 = this
 # loader, for the image start of L1). A lazy class is registered with its eval
 # TEXT held in a string variable instead of being built: until its first use
 # only its stubs and its parent scalar ${CLASS}_parent_class exist. The kklass

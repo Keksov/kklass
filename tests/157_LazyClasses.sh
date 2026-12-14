@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LazyClasses (kklass/docs/dev/LAZY_PLAN.md, option D, stage L0) — the loader
+# LazyClasses (kklass/docs/dev/archive/LAZY_PLAN.md, option D, stage L0) — the loader
 # of lazy classes: kk._lazy_reg CLASS PARENT TEXT_VAR [STUB...] registers a
 # class whose eval text rides in a string variable, its stubs load it at the
 # first use (ancestors first, an end mark, idempotent), and the hooks load it
