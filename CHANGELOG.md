@@ -7,192 +7,149 @@ history by phase, newest first. The user guide is
 [docs/kklass_book.md](docs/kklass_book.md). Commit hashes in parentheses point
 at the change for readers who want the diff.
 
-## Unreleased
+## 0.2.0 — 2026-12-14
 
-### Lazy classes: a cheaper load (2026-12-12, LAZY_PLAN L4a)
+A `func` now answers by one rule, however its body ends. A new method modifier,
+`nofields`, makes thin wrapper methods cheaper. kklass can also keep a class as
+text and build it at its first use; kkore's load images use this to start
+faster. Reads of user text no longer lose or merge lines that end in a Latin-1
+byte on bash 5.1 and 5.2.
 
-A lazy class's first use costs about a fifth less (laptop, the `fvdlg
---msgbox` classes: 2.9 → 2.2 ms per class on Git-bash, 3.0 → 2.4 on Cygwin;
-LAZY_PLAN §7.7). The loader (`kk._lazy_need`) no longer calls itself for a
-parent that is loaded already (and checks an eager parent's method table
-without a `declare -p` when the table has elements), removes the stubs with one
-`unset -f` (`kk._lazy_unstub`), and no longer scans the whole text for its end
-mark on every load: `kk._lazy_reg` checks the end mark once, at registration
-(rc 2 and a debug line for a text without it); an image's texts are its
-writer's, inside the image's own end mark. A text cut after its registration
-is now evaluated up to the cut and fails at the executed-mark check ("the eval
-of its text stopped before the end mark", the class marked failed,
-its method table unset, its stubs back — with residue, as a syntax error inside
-leaves), where before it was refused unread. The text contract ("Lazy
-classes" in `kklass.sh`) now has the variables of one attribute set in one
-`declare -g` statement (the "ga" form kkore's writer emits), still
-`declare -g` throughout, so a caller's local of a table's name stays
-untouched. Test 157: §10.1 is `kk._lazy_reg`'s refusal, the new §10.1b the cut
-after registration; `lz_make` emits the ga form; §19 unchanged.
+### Changes you may notice
 
-### Lazy classes: text helpers for the image writer (2026-12-11, LAZY_PLAN stage L1)
-
-Internal helpers for kkore's v2 image writer, so an image registers a lazy
-class exactly as `kk._lazy_reg` does: `kk._lazy_entry CLASS PARENT TEXT_VAR
-"STUBS"` builds the `_KKLASS_LAZY` entry, `kk._lazy_stubtext CLASS "STUBS"`
-the stub definitions, and `kk._lazy_regtext OUTVAR CLASS PARENT TEXT_VAR
-[STUB...]` the whole registration as code (parent scalar, stubs, entry);
-`kk._lazy_reg` now uses the first two. `kk._lazy_classvar SUFFIX` is the one
-list of kklass's per-class table names (`class_*`, `method_*`, `decl_*`,
-`static_*`, `property_*`, the template, the bodies …) the writer may put into
-a class's text; test 157 §20 checks that every variable a class build makes
-is on it. No change on the eager call path.
-
-### Site records after an image start (2026-12-11, LAZY_PLAN L1 critic, pre-existing)
-
-`kk._class_site` skips the frames of a load image kkore sourced (kkore's
-`__KK_IMG_LOADED`), as it skips kklass's own files: after an image start
-kklass's functions are defined by the image, and a class built plainly
-afterwards recorded positions in it as its site, which broke a chained image
-written on top (kkore 028). The duplicate-class guard compares sites made the
-same way, so a re-source of the same file is still the same site. Limit: a
-class built at run time by a unit function that came from an image records
-that function's caller, not the unit file, as its innermost position.
-
-### Lazy classes: the loader (2026-12-10, LAZY_PLAN option D, stage L0)
-
-Groundwork for the image start (L1, kkore): a class can be registered
-**lazy** — its eval text held in a string variable, only its stubs and its
-parent scalar `${CLASS}_parent_class` defined — and is built from that text at
-its first use. Internal, nothing changes for a script until an image start
-registers such classes:
-
-* `kk._lazy_reg CLASS PARENT TEXT_VAR [STUB...]` registers; `kk._lazy_need
-  CLASS` loads (ancestors first, an eager parent must be built; an end mark
-  `__kk_lz_end=CLASS` checked in the text and as executed, under `local -;
-  set +euaxv`, nocasematch off and the registration's extglob /
-  expand_aliases; idempotent, a load in a subshell runs again in the parent).
-  The text writes its variables with `declare -g` (a caller's `local` of a
-  table's name is skipped). A stub `CLASS.NAME` loads and calls the real
-  function again with every argument, passing its rc through; a stub that
-  outlives the load fails instead of recursing. A damaged text fails every use
-  with `kklass: class CLASS cannot be loaded: WHY` (rc 1) and leaves no method
-  table (the class is "not a class" to every hook and subclass); the
-  variables and functions a failed eval defined before it stopped stay until
-  `kk.class --forget` and a rebuild. State: the new registries `_KKLASS_LAZY`
-  (classes not loaded yet) and `_KKLASS_LAZY_DONE` (loaded ones).
-* Hooks, on the build and lookup paths only: `declareClass` and
-  `kk._build_class_runtime` load a lazy class of the declared name and its
-  parent chain (a subclass of a lazy parent inherits normally; a parent that
-  cannot be loaded refuses the subclass); `kk.isAbstract`, `defineMethod` and
-  friends, and `addSerializable` load a lazy class when its tables are missing
-  (`kk.derivesFrom` needs no load); `kk.class --forget` loads it first;
-  `kk.unit --forget` and a compiled cache's dump drop it; a compiled cache's
-  class loads its lazy parent chain (or is not built). One difference from
-  an eager class: after `kk.unit --forget` a lazy class not loaded yet is
-  gone until its rebuild (`CLASS.new` rc 127, a lazy subclass cannot load),
-  where an eager one keeps working. The call path (dispatch, `.new`,
-  properties) is unchanged.
-* `tests/157_LazyClasses.sh` (28 checks): every scenario eager vs lazy with the
-  same output, and the state after a load byte for byte equal to the eager
-  build's.
-
-### Latin-1 bytes in user text on bash 5.1 / 5.2 (2026-12-10, core read audit R2-K)
-
-bash 5.1 / 5.2 in a UTF-8 locale read a lone UTF-8 lead byte (a Latin-1 `é`,
-0xE9) and the newline after it as one character. kklass no longer reads user
-text with such a `read`:
-
-* **`.kkp` translation** (`kklass_kkp.sh`): a line ending in such a byte (a
-  Latin-1 comment) swallowed the next line — a statement silently vanished
-  from its method, or a comment before `unit X;` hid the unit header. The file
-  is now read with `mapfile`.
-* **`loadObjects`**: a string-format record ending in such a byte swallowed
-  the next record (2 objects of 3). The file is now read with `mapfile`; the
-  class's `.new` / `fromString` / `fromJSON` run with the caller's stdin (no
-  longer the file); an unreadable FILE is rc 1, `RESULT=''`.
-* **`fromString`** (string format): a record whose last field ends in such a
-  byte kept a newline in that field, and the read's rc 1 aborted a caller
-  under `set -e`. The generated body strips one trailing newline from every
-  field and ignores that rc (one expansion per property; a multibyte
-  separator still works).
-* **Compiler and messages:** a source file name ending in such a byte gave
-  the cache a site path with a newline (and the duplicate-class message
-  showed one); a function name ending in one could hide the next name from
-  the compiler (a class or its `.new` missing from the cache). The path
-  splits are word splits under `set -f`, the name lists are `mapfile`s.
-* Behaviour change of the `mapfile` reads (`.kkp`, `loadObjects`): a NUL byte
-  ends its line (the rest of the line is dropped; a `read` dropped only the
-  NUL). Under Cygwin / MSYS2's `set -o igncr`, `read` dropped a line's CR and
-  `mapfile` keeps it: `loadObjects` now hands a CRLF file's lines to
-  `fromString` / `fromJSON` with the CR (the `.kkp` translator strips it as
-  before).
-* Contributors: `tests/156_ReadLocale.sh` checks every `read` in kklass (see
-  CONTRIBUTING.md); `tests/155_ReadLocaleFixes.sh` pins the fixes.
-
-### Field-free bodies: `nofields` (2026-11-19, fv ledger K-8)
-
-* **New method modifier `nofields`:** the body is built without the field
-  binds (every field, static property and `state` of the class as a local
-  nameref, ~2.8 µs per name on every call), for thin wrappers that hand
-  `$this` to a plain function. Spellings: Pascal `nofields proc X` /
-  `nofields override proc X` (any order) / `nofields destructor D`;
-  declarative `nofields` on its own line before `procedure` / `func`; `.kkp`
-  `procedure X; nofields;`; the token `nofields` before `method` /
-  `procedure` / `function` in `defineClass` and `kk._build_class_runtime`;
-  a 4th argument `nofields` to `defineMethod` / `defineProcedure` /
-  `defineFunction`. Book: "Field-free bodies: nofields".
-* **Checked at build:** a `nofields` body whose text uses a bound name as a
-  whole word (`Name`, `$Name`, `${Name…}`, `Name=`, `Name[`, `local Name` …;
-  not after a `.`) fails the build with one `Error:` line naming class,
-  method and name; a refused rebuild leaves the built class as it was. A
-  name in a comment or a string refuses too; a helper that reads a field
-  through dynamic scope is not seen (documented).
-* Instance methods only: refused on a static or abstract method, a
-  constructor, a field or a property. `nofields` is a DSL verb (a refused
-  class name).
-* The stored text starts with the marker line `# kk.nofields`: subclasses and
-  compiled caches carry it; the cache format stays 7 (an older kklass reads
-  the marker as a comment and binds as before).
-* Measured (laptop, interleaved A/B, ratios): `obj.M` of a one-line body
-  nofields / normal 0.91 at 1 field, 0.75 at 15, 0.64 at 25; a normal
-  override's `inherited` into it 0.97 / 0.86 / 0.81.
-
-### What a func answers (2026-11-17, round 7, fv ledger K-2)
-
-* **One rule for every `func`:** a func answers with what `RESULT` holds when
-  its body ends, however it ends — falling off the end, `return`, `return 0`,
-  a last `inherited …` — printed once inside `$( )`; its rc is its body's rc,
-  exactly like a `proc`'s; a func that fails without `kk._return` leaves the
-  caller's `RESULT` and prints nothing; `kk._return V; return N` still answers
-  V with the failure N. The same holds for `static func` (which, as before,
-  also prints its answer on a direct call). Book: "What a func answers".
-* **Fixed** (all were the func trailer `kk._return "$RESULT"`, which ran as the
-  body's last command):
-  * `RESULT=x; return 0` (and an early `return 0` on any path) lost the
-    answer: the caller got its own `RESULT` back, `$( )` printed nothing;
-  * a failing last command was masked: `RESULT=9; false` answered rc 0, and
-    a bare last `inherited Valid "$@"` agreed when the parent refused;
-  * a body ending with `kk._return V` (or a helper that calls it) printed V
-    twice inside `$( )`: kcl `$(q.Count)` printed `33` for 3 elements;
-  * a computed property over a predicate func (`(( n > 3 ))` as the last
-    command) always read rc 0.
-* **What code can notice:**
-  * A body ending in `cond && action` now fails when `cond` is false (the proc
-    rule); under `set -e` that stops the caller. Write `if …` or
+* **A `func` answers with what `RESULT` holds when its body ends** (details
+  below). Code that relied on the old behaviour can notice:
+  * A body that ends in `cond && action` now fails when `cond` is false, as a
+    `proc` does. Under `set -e` that stops the caller. Write `if …` or
     `[[ … ]] || return 1`.
   * More bodies print inside `$( )`: a func that calls another func directly
-    while it is itself captured lets the inner one print too (as the
-    fall-through form always did) — use `kk.call_silent`.
-  * `kk._return a; …; RESULT=b` answers `a` (an explicit `kk._return` is
-    final); before it answered `b` and printed `ab`.
+    while it is itself captured lets the inner one print too. Use
+    `kk.call_silent` for the inner call.
+  * `kk._return a; …; RESULT=b` answers `a`: an explicit `kk._return` is final.
+    It used to answer `b` and print `ab`.
   * A body that declares `local RESULT` answers the caller's value.
-  * A `method`/`procedure` body text that ends with the literal line
-    `kk._return "$RESULT"` is a func (the line is now the func marker).
-  * The compiled-cache format is 7 (the `static func` dispatchers and their
-    bodies changed): older caches are rebuilt by `autoloadClasses`; sourced
-    directly they load no class and say why.
-* Cost (interleaved A/B in fresh processes, Git-bash / MSYS2 / Cygwin, ratio
-  new/before): a func call 0.89–0.93, with 15 fields 0.90–0.92, `inherited` of a
-  func 0.88–0.90, `.call` 0.90–0.92, a func inside a subshell 0.87–0.90, a thin
-  `static func` 0.77–0.83; procs within the noise floor (0.96–1.03). A func that
-  ends with `return 0` costs 1.03–1.10 of before: before, the answer step was
-  skipped there (and the answer lost).
+  * A `method` or `procedure` body text that ends with the literal line
+    `kk._return "$RESULT"` is a func (that line is now the func marker).
+* **Compiled caches are rebuilt once.** The cache format is 7. `autoloadClasses`
+  rebuilds an older cache; an older cache sourced directly loads no class and
+  says why.
+* **`nofields` is a DSL verb**, so it can no longer be a class name.
+* **`loadObjects`** runs the class's `.new`, `fromString` and `fromJSON` with the
+  caller's stdin (not the file). An unreadable FILE is rc 1 with `RESULT=''`.
+  The file is read with `mapfile`: a NUL byte ends its line (the rest of the
+  line is dropped), and under Cygwin's or MSYS2's `set -o igncr` a CRLF file's
+  lines reach `fromString` / `fromJSON` with their CR.
+* `METHOD_BODY` and `METHOD_WRAPPER` are no longer left behind as global
+  variables after a class build.
+
+### What a func answers (2026-11-17)
+
+* **One rule for every `func`:** it answers with what `RESULT` holds when its
+  body ends, however it ends: falling off the end, `return`, `return 0`, or a
+  last `inherited …`. Inside `$( )` the answer is printed once. Its rc is its
+  body's rc, exactly like a `proc`'s. A func that fails without `kk._return`
+  leaves the caller's `RESULT` alone and prints nothing; `kk._return V; return
+  N` still answers V with the failure N. The same holds for `static func`. Book:
+  [What a func answers](docs/kklass_book.md#what-a-func-answers).
+* **Fixed:**
+  * `RESULT=x; return 0` (or an early `return 0` on any path) lost the answer:
+    the caller got its own `RESULT` back, and `$( )` printed nothing.
+  * A failing last command was masked: `RESULT=9; false` answered rc 0, and a
+    bare last `inherited Valid "$@"` agreed when the parent refused.
+  * A body that ended with `kk._return V` printed V twice inside `$( )`: kcl's
+    `$(q.Count)` printed `33` for 3 elements.
+  * A computed property over a predicate func (`(( n > 3 ))` as the last
+    command) always read rc 0.
+* **Cost** (new / before, fresh processes, Git-bash, MSYS2 and Cygwin): a func
+  call 0.89–0.93, `inherited` of a func 0.88–0.90, a thin `static func`
+  0.77–0.83; procs are unchanged. A func that ends with `return 0` costs
+  1.03–1.10 of before, because before it skipped the answer (and lost it)
+  (a24830c).
+
+### Field-free bodies: `nofields` (2026-11-19)
+
+* **New method modifier `nofields`:** the body is built without binding the
+  class's fields, static properties and `state` as local namerefs (about 2.8 µs
+  per name on every call). It is meant for thin wrappers that hand `$this` to a
+  plain function. Spellings: Pascal `nofields proc X` (also with `override`,
+  in any order) and `nofields destructor D`; declarative `nofields` on its own
+  line before `procedure` / `func`; `.kkp` `procedure X; nofields;`; the token
+  `nofields` before `method` / `procedure` / `function` in `defineClass`; a 4th
+  argument `nofields` to `defineMethod` / `defineProcedure` / `defineFunction`.
+  Book: [Field-free bodies: nofields](docs/kklass_book.md#field-free-bodies-nofields).
+* **Checked at build:** a `nofields` body that uses a field name as a whole word
+  (`Name`, `$Name`, `${Name…}`, `Name=`, `local Name` …) fails the build with one
+  `Error:` line naming the class, the method and the name. A name in a comment
+  or a string is refused too; a helper that reads a field through dynamic scope
+  is not seen.
+* Instance methods only: refused on a static or abstract method, a constructor,
+  a field or a property.
+* A cache written with `nofields` stays format 7; an older kklass reads the
+  marker line as a comment and binds the fields as before.
+* Measured (laptop, nofields / normal): a one-line body 0.91 with 1 field, 0.75
+  with 15, 0.64 with 25 (b23a216).
+
+### Classes built at first use (2026-12-10 .. 2026-12-12)
+
+* kklass can register a class as text (`kk._lazy_reg`): only its parent name and
+  one small stub per `CLASS.*` function exist until the class is first used;
+  then its text is evaluated, ancestors first, and the call goes on. After the
+  load the class's state is byte for byte what a normal build makes. kkore's
+  load images use this ("lazy classes"); a script that does not use images sees
+  no change, and the call path (dispatch, `.new`, properties) is unchanged.
+* A class whose text is damaged fails each use with `kklass: class CLASS cannot
+  be loaded: WHY` (rc 1) and is not a class to subclasses or hooks.
+* One difference from an eager class: after `kk.unit --forget`, a lazy class
+  that was never loaded is gone until its unit is loaded again (`CLASS.new` is
+  rc 127).
+* The first use of a lazy class costs about a fifth less since 2026-12-12: 2.2 ms
+  instead of 2.9 per class on Git-bash, 2.4 instead of 3.0 on Cygwin (laptop)
+  (4d3f7c7, f865941, 3d46502).
+
+### Class units and load images (2026-11-24 .. 2026-12-11)
+
+* The book's new section
+  [Class Units Through a Load Image](docs/kklass_book.md#class-units-through-a-load-image)
+  explains how class units behave under kkore's `kk.image`.
+* kklass's own load-time work that depends on the environment (its descriptor
+  pair, the `KKLASS_EXPORT_FUNCTIONS` warning) runs in a settings hook, so an
+  image start redoes it (7aa7084).
+* A class-definition counter `_KKLASS_GEN` grows with every class built and every
+  method defined into a built class. A chained image uses it to notice a class
+  changed after the image was made (2283883, 45c7301).
+* A class built after an image start records its own file as its site, not a
+  position inside the image (24647d3).
+
+### Latin-1 bytes in user text on bash 5.1 and 5.2 (2026-12-10)
+
+In a UTF-8 locale, bash 5.1 and 5.2 read a lone UTF-8 lead byte (a Latin-1 `é`,
+0xE9) and the newline after it as one character. kklass no longer reads user
+text with such a `read` (af8cb1e):
+
+* **`.kkp` translation:** a line that ended in such a byte (a Latin-1 comment)
+  swallowed the next line. A statement vanished from its method, or a comment
+  before `unit X;` hid the unit header.
+* **`loadObjects`:** a string-format record ending in such a byte swallowed the
+  next record.
+* **`fromString`** (string format): a last field ending in such a byte kept a
+  newline, and the read's rc 1 stopped a caller under `set -e`.
+* **The compiler:** a source file name or a function name ending in such a byte
+  could put a newline into a cache's site path or hide a class from the cache.
+* Contributors: test 156 checks every `read` in kklass (see CONTRIBUTING.md).
+
+### Fixed: long records in `fromString` on Windows (2026-12-08)
+
+* On Git-bash, MSYS2 and Cygwin, `fromString` and `loadObjects` hung on a record
+  of about 64 KiB (65,537 to 65,664 bytes with its newline), for example a long
+  base64 or JSON property: a here-string of that size never returns there. Such
+  records are now read another way (3bb0112).
+
+### Documentation (2026-11-16)
+
+* The book's [Friend tables](docs/kklass_book.md#friend-tables-for-framework-units)
+  section documents the four kklass internals a framework unit may use directly
+  on hot paths (kcl's `fv.views` does), with their formats, lifetimes and what is
+  not promised. Test 151 pins them (e2c4753).
 
 ## 0.1.1 — 2026-11-08
 
