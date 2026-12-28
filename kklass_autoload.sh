@@ -126,14 +126,14 @@ autoloadClasses() {
         if [[ ! -f "$compiled_file" ]]; then
             echo "[autoload] No compiled file found, using runtime mode" >&2
             autoloadClasses_runtime_source "$source_file" "$runtime_file"
-            return $?
+            return "$?"
         fi
         # a cache of another format (round 5 / P15 review F6) would load no
         # class: --no-compile does not rebuild it, so the source runs instead
         if kk._ckk_file_format "$compiled_file" && [[ $REPLY != "$__KK_CKK_FORMAT" ]]; then
             echo "[autoload] cache format $REPLY is not this kklass's ($__KK_CKK_FORMAT) and --no-compile keeps it, using runtime mode" >&2
             autoloadClasses_runtime_source "$source_file" "$runtime_file"
-            return $?
+            return "$?"
         fi
     elif [[ ! -f "$compiled_file" ]]; then
         needs_compilation=true
@@ -182,7 +182,7 @@ autoloadClasses() {
         if [[ $? -ne 0 ]]; then
             echo "[autoload] Compilation failed! Falling back to runtime mode" >&2
             autoloadClasses_runtime_source "$source_file" "$runtime_file"
-            return $?
+            return "$?"
         fi
         
         echo "[autoload] Compilation successful" >&2

@@ -138,7 +138,7 @@ func() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off func "
 
 kk.pascal._declare_method() {
     local kind="$1" name="$2"
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "$name" || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "$name" || return "$__kk_sr"
     if [[ -n "$__KK_PASCAL_STATIC" ]]; then
         __KK_PASCAL_STATIC=""
         kind="class_${kind}"          # class_procedure | class_function
@@ -163,7 +163,7 @@ kk.pascal._declare_method() {
 destructor() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off destructor "$@"; return; }   # exact names (K3)
     local name="${1:-Destroy}"
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "$name" || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "$name" || return "$__kk_sr"
     kk.decl._require_current_class || return 1
     local class_name="$RESULT"
     # P11 review R2: validate BEFORE the eval below (`destructor '$(cmd)'` used

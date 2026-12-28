@@ -418,7 +418,7 @@ r=$( set -u; FA_S=; osu.go; echo "$FA_S" )
 check "F6.7" "0:7 1:k" "$r"
 
 # ===========================================================================
-# §7 compiled caches: format 7; a format-6 cache is rebuilt, not misread
+# §7 compiled caches: the present format (8; 7 = the func answer); a format-6 cache is rebuilt, not misread
 # ===========================================================================
 cat > "$TMPD/fa.kk" <<'EOF'
 kk.uses kklass_pascal
@@ -463,35 +463,35 @@ m=0; for v in TFaC_method_body_Ret0 TFaC_method_body_Last TFaC_static_method_bod
     [[ ${!v} == *"$__KK_FUNC_MARK" ]] && (( ++m )); done; echo "markers=$m"
 fa_scn
 EOF
-kt_test_start "C1 a compiled cache is format 7; the static func bodies are dumped without the trailer (the stored texts keep the marker); the cached classes answer by the new rule"
+kt_test_start "C1 a compiled cache is format 8; the static func bodies are dumped without the trailer (the stored texts keep the marker); the cached classes answer by the new rule"
 case_run C1
-check "C1" "first=0|kk._ckk_format 7|static-trailers=0|markers=4|$FA_SCN|rc=0" "${OUT//$'\n'/|}|rc=$RC"
+check "C1" "first=0|kk._ckk_format 8|static-trailers=0|markers=4|$FA_SCN|rc=0" "${OUT//$'\n'/|}|rc=$RC"
 
 cat > "$TMPD/C2.sh" <<'EOF'
 export KKLASS_CKK_DIR=$TMPD/ckk
 source "$KKLASS_DIR/kklass_autoload.sh"
 source "$TMPD/fa_scn.inc"
 c=$KKLASS_CKK_DIR/fa.ckk.sh
-sed -e 's/^kk._ckk_format 7$/kk._ckk_format 6/' "$c" > "$c.old"; mv "$c.old" "$c"; touch "$c"
+sed -e 's/^kk._ckk_format 8$/kk._ckk_format 6/' "$c" > "$c.old"; mv "$c.old" "$c"; touch "$c"
 autoloadClasses "$TMPD/fa.kk" 2>"$TMPD/C2.e"; echo "rc=$?"
 grep -c 'cache format 6 is not' "$TMPD/C2.e"
 grep '^kk._ckk_format ' "$c"
 fa_scn
 EOF
-kt_test_start "C2 a format-6 cache (newer than its source and kklass) is REBUILT by autoloadClasses (one message); the rebuilt one is format 7 and answers by the new rule"
+kt_test_start "C2 a format-6 cache (newer than its source and kklass) is REBUILT by autoloadClasses (one message); the rebuilt one is format 8 and answers by the new rule"
 case_run C2
-check "C2" "rc=0|1|kk._ckk_format 7|$FA_SCN|rc=0" "${OUT//$'\n'/|}|rc=$RC"
+check "C2" "rc=0|1|kk._ckk_format 8|$FA_SCN|rc=0" "${OUT//$'\n'/|}|rc=$RC"
 
 cat > "$TMPD/C3.sh" <<'EOF'
 source "$KBOOL_ROOT/kbool.sh"; kk.uses kklass
 c=$TMPD/ckk/fa.ckk.sh
-sed -e 's/^kk._ckk_format 7$/kk._ckk_format 6/' "$c" > "$TMPD/old6.ckk.sh"
+sed -e 's/^kk._ckk_format 8$/kk._ckk_format 6/' "$c" > "$TMPD/old6.ckk.sh"
 source "$TMPD/old6.ckk.sh"; echo "rc=$?"
 declare -F TFaC.new >/dev/null && echo loaded || echo "not loaded"
 EOF
 kt_test_start "C3 a format-6 cache sourced DIRECTLY loads no class and says why (format 6 -> 7: the func answer, K-2)"
 case_run C3
-if [[ "$OUT" == $'rc=1\nnot loaded' && "$ERR" == *"has cache format 6, this kklass reads format 7"*"format 7: "*"recompile"* ]]; then
+if [[ "$OUT" == $'rc=1\nnot loaded' && "$ERR" == *"has cache format 6, this kklass reads format 8"*"format 7: "*"recompile"* ]]; then
     kt_test_pass "C3"
 else
     kt_test_fail "C3: out='${OUT//$'\n'/|}' err='${ERR//$'\n'/|}'"

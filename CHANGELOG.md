@@ -7,6 +7,14 @@ history by phase, newest first. The user guide is
 [docs/kklass_book.md](docs/kklass_book.md). Commit hashes in parentheses point
 at the change for readers who want the diff.
 
+## Unreleased
+
+### Statuses under an IFS with digits (2026-12-29)
+
+* **Fixed:** with a digit in the caller's `IFS`, a static method's status arrived as 2 (`numeric argument required`),
+  and the first use of a class from a load image failed (`it has no lazy text`).
+* **Compiled caches are rebuilt once** (format 8): the old text is in them.
+
 ## 0.2.0 — 2026-12-14
 
 A `func` now answers by one rule, however its body ends. A new method modifier,

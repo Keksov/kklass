@@ -962,7 +962,7 @@ kk._lazy_need() {   # CLASS
     if (( __kk_lz_ncm )); then shopt -s nocasematch; fi
     if [ -n "$__kk_lz_eg" ]; then shopt "$__kk_lz_eg" extglob; fi
     if [ -n "$__kk_lz_ea" ]; then shopt "$__kk_lz_ea" expand_aliases; fi
-    return $__kk_lz_r
+    return "$__kk_lz_r"
 }
 
 kk._lazy_load() {   # CLASS
@@ -991,7 +991,7 @@ kk._lazy_pre() {   # CLASS...
         [[ -n $__kk_lz_c && -n ${_KKLASS_LAZY[$__kk_lz_c]-} ]] || continue
         kk._lazy_load "$__kk_lz_c" || __kk_lz_rc=1
     done
-    return $__kk_lz_rc
+    return "$__kk_lz_rc"
 }
 
 kk._lazy_drop() {   # CLASS
@@ -1065,12 +1065,14 @@ kk._lazy_drop() {   # CLASS
 # a `return 0` answer and mask a failing last command. Nothing else in the
 # file changed: the stored body texts keep that line as the func marker, and
 # the instance body functions are made again from them when a cache loads
-# (format 6), so they follow the new rule from any cache. autoloadClasses rebuilds a
-# cache of another format (kk._ckk_file_format; with --no-compile it runs the
-# source instead); one sourced directly loads no class, says why once
+# (format 6), so they follow the new rule from any cache; format 8 = FM-N37:
+# the dumped static dispatchers end with `return "$__kk_status"` — the
+# unquoted one of a format-7 cache answers 2 under an IFS with a digit in it.
+# autoloadClasses rebuilds a cache of another format (kk._ckk_file_format;
+# with --no-compile it runs the source instead); one sourced directly loads no class, says why once
 # (kk._ckk_class) and its `source` returns 1 (kk._ckk_end). Caches older than
 # uses U2b (no kk._ckk_begin at all) are not checked when sourced directly.
-declare -g __KK_CKK_FORMAT=7
+declare -g __KK_CKK_FORMAT=8
 
 # kk._ckk_begin UNIT REL [ABS] — a compiled cache starts (see above).
 kk._ckk_begin() {
@@ -1142,7 +1144,7 @@ kk._ckk_class() {
     if [[ -n ${__KK_CKK_FMT-} && $__KK_CKK_FMT != "$__KK_CKK_FORMAT" ]]; then
         if [[ -z ${__KK_CKK_FMT_SAID-} ]]; then
             __KK_CKK_FMT_SAID=1
-            echo "kklass: the compiled cache '${__KK_CKK_PATH-}' has cache format $__KK_CKK_FMT, this kklass reads format $__KK_CKK_FORMAT (format 2: round 5 / P15 scope isolation; format 3: round 6 / P16 export-safe static bindings; format 4: CR-faithful method bodies on MSYS2/Cygwin; format 5: per-class field-bind templates; format 6: method bodies as functions; format 7: static funcs answer like funcs); its classes are not loaded — recompile it: bash kklass_compiler.sh SOURCE CACHE (autoloadClasses without --no-compile rebuilds it)" >&2
+            echo "kklass: the compiled cache '${__KK_CKK_PATH-}' has cache format $__KK_CKK_FMT, this kklass reads format $__KK_CKK_FORMAT (format 2: round 5 / P15 scope isolation; format 3: round 6 / P16 export-safe static bindings; format 4: CR-faithful method bodies on MSYS2/Cygwin; format 5: per-class field-bind templates; format 6: method bodies as functions; format 7: static funcs answer like funcs; format 8: static dispatchers return their status under any IFS); its classes are not loaded — recompile it: bash kklass_compiler.sh SOURCE CACHE (autoloadClasses without --no-compile rebuilds it)" >&2
         fi
         return 1
     fi
@@ -1179,7 +1181,7 @@ kk._ckk_end() {
     local __kk_rc=0
     [[ -z ${__KK_CKK_FMT_SAID-} ]] || __kk_rc=1
     unset __KK_CKK_FILE __KK_CKK_SITE __KK_CKK_UNIT __KK_CKK_PATH __KK_CKK_FMT __KK_CKK_FMT_SAID
-    return $__kk_rc
+    return "$__kk_rc"
 }
 
 # Scratch global used by kk._find_method to return the resolving class
@@ -2621,6 +2623,8 @@ kk._class_static_api() {
     # and no answer. A static func prints its answer on every call (also a
     # direct one, as before); a capturing dispatcher appends it to REPLY. A
     # `static proc` dispatcher is unchanged. Dumped into .ckk caches (format 7).
+    # The status is returned quoted: an IFS with a digit in it would split it
+    # (FM-N37; format 8).
     local __kk_sb __kk_sfl __kk_sft __kk_sfr
     for sm in "${__kk_sa_meths[@]}"; do
         __kk_sb="${class_name}_static_method_body_${sm}"
@@ -2649,7 +2653,7 @@ kk._class_static_api() {
                         printf \"%s\" \"\$__kk_return_value\"
                     ${__kk_sft}
                     fi
-                    return \$__kk_status
+                    return \"\$__kk_status\"
                 }"
         elif (( __kk_has_funsub )); then
             # The assignment's status is the funsub's status = the body's.
@@ -2670,7 +2674,7 @@ kk._class_static_api() {
                     ${__kk_sfr}
                     fi
                     printf \"%s\" \"\$REPLY\"
-                    return \$__kk_status
+                    return \"\$__kk_status\"
                 }"
         else
             eval "${class_name}.${sm}() {
@@ -2693,7 +2697,7 @@ kk._class_static_api() {
                     ${__kk_sfr}
                     fi
                     printf \"%s\" \"\$REPLY\"
-                    return \$__kk_status
+                    return \"\$__kk_status\"
                 }"
         fi
     done

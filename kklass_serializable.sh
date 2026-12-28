@@ -651,7 +651,7 @@ loadObjects() {
     kk.debug "Loaded $__kk_loaded objects from $__kk_file"
     RESULT="$__kk_loaded"
     if (( BASH_SUBSHELL > 0 )); then printf '%s' "$__kk_loaded"; fi
-    return $(( __kk_refused ? 1 : 0 ))
+    return "$(( __kk_refused ? 1 : 0 ))"
 }
 
 # Nothing is exported (round 5 / P13, DR15 — the verbs and the JSON helpers

@@ -463,9 +463,9 @@ m=0; for v in TNfC_method_body_Thin TNfC_method_body_ThinF TNfC2_method_body_Pla
     [[ ${!v} == "$__KK_NOFIELDS_MARK"* ]] && (( ++m )); done; echo "markers=$m"
 nf_scn
 EOF
-kt_test_start "5.2 the compiled cache: format 7, loaded from the cache, the stored texts keep the marker, the body functions are made field-free again"
+kt_test_start "5.2 the compiled cache: format 8, loaded from the cache, the stored texts keep the marker, the body functions are made field-free again"
 case_run C2
-check "5.2" "kk._ckk_format 7|second=0|from-cache|markers=4|$NF_SCN" "${OUT//$'\n'/|}"
+check "5.2" "kk._ckk_format 8|second=0|from-cache|markers=4|$NF_SCN" "${OUT//$'\n'/|}"
 
 nb.delete; nl.delete; nok.delete; nre.delete; nfd.delete; ndf.delete; nraw.delete; nraw2.delete
 

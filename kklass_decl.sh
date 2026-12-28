@@ -1038,7 +1038,7 @@ kk.decl._install_new_wrapper() {
 # classFunction, the Pascal proc/func/destructor) ends here: a refusal poisons
 # the open class (P11/M2, DR8).
 kk.decl._declare_method() {
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "${2-}" || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "${2-}" || return "$__kk_sr"
     kk.decl._declare_method_core "$@" || kk.decl._poison "${2:-}"
 }
 
@@ -1269,31 +1269,31 @@ declareClass() {
 
 privateSection() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off privateSection "$@"; return; }   # exact names (K3)
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"
     kk.decl._require_current_class || return 1
     KK_DECL_CURRENT_VISIBILITY="private"
 }
 
 protectedSection() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off protectedSection "$@"; return; }   # exact names (K3)
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"
     kk.decl._require_current_class || return 1
     KK_DECL_CURRENT_VISIBILITY="protected"
 }
 
 publicSection() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off publicSection "$@"; return; }   # exact names (K3)
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"
     kk.decl._require_current_class || return 1
     KK_DECL_CURRENT_VISIBILITY="public"
 }
 
 # The public member verbs below poison the open class on a refusal (P11/M2,
 # DR8); the work is done by the kk.decl._<verb> bodies.
-classVar() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off classVar "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr; kk.decl._classVar "$@" || kk.decl._poison "${1:-}"; }
-field() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off field "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr; kk.decl._field "$@" || kk.decl._poison "${1:-}"; }
-property() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off property "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr; kk.decl._property "$@" || kk.decl._poison "${1:-}"; }
-constructor() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off constructor "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "${1:-Create}" || return $__kk_sr; kk.decl._constructor "$@" || kk.decl._poison "${1:-Create}"; }
+classVar() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off classVar "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"; kk.decl._classVar "$@" || kk.decl._poison "${1:-}"; }
+field() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off field "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"; kk.decl._field "$@" || kk.decl._poison "${1:-}"; }
+property() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off property "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"; kk.decl._property "$@" || kk.decl._poison "${1:-}"; }
+constructor() { [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off constructor "$@"; return; }; [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk "${1:-Create}" || return "$__kk_sr"; kk.decl._constructor "$@" || kk.decl._poison "${1:-Create}"; }
 
 kk.decl._classVar() {
     local property_name="$1"
@@ -1317,21 +1317,21 @@ kk.decl._classVar() {
 
 virtual() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off virtual "$@"; return; }   # exact names (K3)
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"
     kk.decl._require_current_class || return 1
     kk.decl._push_next_modifier "virtual"
 }
 
 override() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off override "$@"; return; }   # exact names (K3)
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"
     kk.decl._require_current_class || return 1
     kk.decl._push_next_modifier "override"
 }
 
 abstract() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off abstract "$@"; return; }   # exact names (K3)
-    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return $__kk_sr
+    [[ -z ${__KK_SINK_OPEN-} ]] || ! kk.decl._sunk || return "$__kk_sr"
     kk.decl._require_current_class || return 1
     kk.decl._push_next_modifier "abstract"
 }
@@ -1348,7 +1348,7 @@ abstract() {
 nofields() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off nofields "$@"; return; }   # exact names (K3)
     if [[ -n ${__KK_SINK_OPEN-} ]] && kk.decl._sunk; then
-        (( $# )) || return $__kk_sr
+        (( $# )) || return "$__kk_sr"
         "$@"; return
     fi
     kk.decl._require_current_class || return 1
@@ -1498,7 +1498,7 @@ endClass() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off endClass "$@"; return; }   # exact names (K3)
     if [[ -n ${__KK_SINK_OPEN-} ]] && kk.decl._sunk; then   # the sink's open section ends here
         __KK_SINK_OPEN=""
-        return $__kk_sr
+        return "$__kk_sr"
     fi
     kk.decl._require_current_class || return 1
     local class_name="$RESULT"
@@ -1546,7 +1546,7 @@ implement() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off implement "$@"; return; }   # exact names (K3)
     local qualified_name="$1"
     local method_body="$2"
-    [[ -z ${__KK_SINK-} ]] || ! kk.decl._sink_mode "${qualified_name%%.*}" || return $__kk_sr
+    [[ -z ${__KK_SINK-} ]] || ! kk.decl._sink_mode "${qualified_name%%.*}" || return "$__kk_sr"
 
     [[ "$qualified_name" == *.* ]] || {
         kk.decl._error "implement: Use ClassName.MethodName"
@@ -1579,7 +1579,7 @@ implementConstructor() {
     [[ a == A && $BASHOPTS == *nocasematch* ]] && { kk.decl._ncm_off implementConstructor "$@"; return; }   # exact names (K3)
     local class_name="$1"
     local constructor_body="$2"
-    [[ -z ${__KK_SINK-} ]] || ! kk.decl._sink_mode "$class_name" || return $__kk_sr
+    [[ -z ${__KK_SINK-} ]] || ! kk.decl._sink_mode "$class_name" || return "$__kk_sr"
 
     [[ -n "$class_name" ]] || {
         kk.decl._error "implementConstructor: CLASS_NAME is required"
@@ -1598,7 +1598,7 @@ endImplementation() {
     local class_name="$1"
     if [[ -n ${__KK_SINK-} ]] && kk.decl._sink_mode "$class_name"; then   # ends the sink (C6)
         kk.decl._sink_end "$class_name"
-        return $__kk_sr
+        return "$__kk_sr"
     fi
     [[ -n "$class_name" ]] || {
         kk.decl._error "endImplementation: CLASS_NAME is required"
