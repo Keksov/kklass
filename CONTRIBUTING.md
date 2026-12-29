@@ -36,5 +36,5 @@ the pull request here, against `main`.
   other `read` (and every here-string / printf-fed read whose IFS lacks an LF
   or whose rc is used) unless its function is on the test's ALLOW / EALLOW
   list with the reason.
-* CI: `.github/workflows/ci.yml` runs kbool's 13 rows with your PR in place of
+* CI: `.github/workflows/ci.yml` runs kbool's 15 rows with your PR in place of
   kklass; the checks are named `kbool / linux (debian 13)` and so on.
